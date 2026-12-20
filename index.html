@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#F4F8FB">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Columbia">
+  <title>Countdown to Columbia</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="preload" href="fonts/dm-serif-display.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main id="app" aria-live="polite"></main>
+  <form id="addbar" class="addbar" hidden>
+    <label for="add-text" id="add-label" class="sr-only">New item</label>
+    <input id="add-text" autocomplete="off" enterkeyhint="done">
+    <button class="round" type="submit" aria-label="Add">
+      <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>
+    </button>
+  </form>
+  <dialog id="sheet" class="sheet"></dialog>
+  <dialog id="viewer" class="viewer" aria-label="Photo"></dialog>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <input id="restore-input" type="file" accept="application/json,.json" hidden>
+  <input id="photo-input" type="file" accept="image/*" multiple hidden>
+  <script src="app.js"></script>
+</body>
+</html>
