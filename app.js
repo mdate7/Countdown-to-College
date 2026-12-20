@@ -24,13 +24,15 @@
     }
   } catch (e) { /* ignore */ }
   let previewOn = ls.get(PREVIEW_KEY) === '1';
-  const APP_VERSION = 'Version 2';
+  const APP_VERSION = 'Version 3';
   let mode = previewOn ? ls.get(MODE_KEY) || 'real' : 'real';
   if (!['real', 'first', 'full'].includes(mode)) mode = 'real';
   const storeKey = mode === 'real' ? KEY : KEY + '-' + mode;
   const photoDBName = mode === 'real' ? 'columbia-photos' : 'columbia-photos-' + mode;
   const MODE_NAMES = { real: 'Her real data', first: 'First open', full: 'Fully filled in' };
 
+  // Known date: international students move into university halls on 29 Aug 2027.
+  const HALLS_DATE = '2027-08-29';
   const EXAMPLES = {
     admin: [
       ['Accept offer and pay deposit', ''],
@@ -43,7 +45,7 @@
   };
 
   function emptyData() {
-    return { version: 1, name: '', startedAt: iso(today()), dates: { classes: '', move: '', training: '' }, admin: [], take: [], buy: [], sessions: [], goals: [], lastBackup: null };
+    return { version: 1, name: '', startedAt: iso(today()), dates: { classes: '', move: HALLS_DATE, training: '' }, hallsSeeded: true, admin: [], take: [], buy: [], sessions: [], goals: [], lastBackup: null };
   }
   function withExamples(d) {
     const t = Date.now();
@@ -58,8 +60,10 @@
     try {
       const raw = localStorage.getItem(storeKey);
       if (raw) {
-        const d = Object.assign(emptyData(), JSON.parse(raw));
+        const parsed = JSON.parse(raw);
+        const d = Object.assign(emptyData(), parsed, { hallsSeeded: !!parsed.hallsSeeded });
         d.dates = Object.assign({ classes: '', move: '', training: '' }, d.dates);
+        if (!d.hallsSeeded) { if (!d.dates.move) d.dates.move = HALLS_DATE; d.hallsSeeded = true; }
         ['admin', 'take', 'buy', 'sessions', 'goals'].forEach((k) => { if (!Array.isArray(d[k])) d[k] = []; });
         return d;
       }
@@ -77,7 +81,7 @@
     if (classes <= t) classes = new Date(t.getFullYear() + 1, 8, 8);
     const x = emptyData(), now = Date.now();
     x.startedAt = d(-10);
-    x.dates = { classes: iso(classes), move: iso(addDays(classes, -18)), training: iso(addDays(classes, -9)) };
+    x.dates = { classes: iso(classes), move: iso(new Date(classes.getFullYear(), 7, 29)), training: iso(addDays(classes, -6)) };
     x.lastBackup = new Date(now - 3 * 86400000).toISOString();
     const items = (list) => list.map(([text, done, extra], i) => Object.assign({ id: uid(), text, done: !!done, created: now + i }, extra || {}));
     x.admin = items([
@@ -205,7 +209,7 @@
   // ---------- Countdowns ----------
   const COUNTDOWNS = {
     classes: { label: 'First day of classes', short: 'Classes', phrase: 'the first day of classes' },
-    move: { label: 'Move to New York', short: 'Move', phrase: 'move day' },
+    move: { label: 'Move into halls', short: 'Move', phrase: 'move-in day' },
     training: { label: 'First training', short: 'Training', phrase: 'first training' }
   };
   function cd(key) {
@@ -898,17 +902,18 @@
     const nm = data.name ? ', ' + esc(data.name) : '';
     return [
       { art: 'city', kicker: 'A present for you', title: 'Merry Christmas' + nm, body: 'Here’s your own countdown to Columbia. Everything for the big move, in one place. Have a quick look round.' },
-      { art: 'countdown', kicker: 'Countdowns', title: 'Every day closer', body: 'Days to go until classes start, the move to New York and your first training. Add each date as you find it out.' },
-      { art: 'lists', kicker: 'Get organised', title: 'Lists for everything', body: 'Tick off the admin, and keep track of what to take and what to buy before you go.' },
-      { art: 'train', kicker: 'Arrive ready', title: 'Summer training', body: 'Plan your weeks, tick off sessions, and set goals for move day to see if you’re on track.' },
-      { art: 'safe', kicker: 'All yours', title: 'Kept on your phone', body: 'Your lists and photos stay on this phone, nowhere else. Tap Back up now and then to keep a copy safe.' }
+      { art: 'countdown', kicker: 'Countdowns', title: 'Every day closer', body: 'Days to go until you move into halls, classes start and your first training. Add the dates still to come as you find them out.' },
+      { art: 'train', kicker: 'Arrive ready', title: 'Summer training', body: 'Plan your weeks, tick off sessions, and set goals for move-in day to see if you’re on track.' },
+      { art: 'safe', kicker: 'All yours', title: 'Kept on your phone', body: 'Your lists and photos stay on this phone, nowhere else. Tap Back up now and then to keep a copy safe.' },
+      { art: 'lists', kicker: 'Last thing', title: 'Get organised', body: 'Tick off the admin, and keep track of what to take and what to buy. Then all that’s left is New York.' }
     ];
   }
 
   function showWelcome() {
     if (document.getElementById('welcome')) return;
     const slides = welcomeSlides();
-    const c = cd('classes');
+    // The calendar on the countdown slide shows the nearest date she has: halls move-in, else first class.
+    const c = [cd('move'), cd('classes'), cd('training')].filter((x) => x && x.days > 0).sort((a, b) => a.days - b.days)[0];
     const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
     let snow = '';
     if (!reduce) {
