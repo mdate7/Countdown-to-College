@@ -6,7 +6,7 @@ A home-screen web app for iPhone: countdowns to the first day of classes, the mo
 - Everything she enters is saved on her phone only (browser storage; photos in IndexedDB). Nothing is sent anywhere.
 - Back up / Restore in Settings makes or reads a `.json` file that includes photos.
 - Works offline once opened (service worker). **Bump `VERSION` in `sw.js` whenever any file changes**, so phones pick up the update.
-- Her name is not in the code. Open the site once with `?name=…` on the end of the link (or type it in Settings) to set it.
+- Her name is not in the code. Send her the link with `?name=…` on the end (or type it in Settings). The manifest has no start_url on purpose, so the home screen icon keeps that address.
 - Photos can be shared as a file: Settings → Share photos only on one phone, then Restore or import on hers.
 
 ## Hosting
@@ -15,9 +15,9 @@ GitHub Pages: Settings → Pages → Deploy from a branch → `main`, folder `/ 
 Fonts: DM Serif Display and Inter, both under the SIL Open Font License.
 
 ## Preview modes (for setting up, not for her)
-Open the site once with `?preview=1` on the end of the link. Settings then shows a Preview section on that phone only:
+In Settings, tap the version number at the bottom five times quickly (works in the home screen app). Or open the site with `?preview=1` on the end of the link. Settings then shows a Preview section on that phone only:
 - **First open:** what she sees the first time, with example items.
 - **Fully filled in:** sample dates, lists, training, goals and stand-in photos.
 - **Her real data:** back to normal.
 
-Preview copies are kept separately, so her data is never touched. The same section controls the Christmas welcome slides (Off / Once / Every open, plus Show it now). `?preview=1` → `?preview=0` hides it again.
+Preview copies are kept separately, so her data is never touched. The same section controls the Christmas welcome slides (Off / Once / Every open, plus Show it now). Five taps again (or `?preview=0`) hides it.

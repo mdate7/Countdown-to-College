@@ -243,3 +243,5 @@ body.wl-open { overflow: hidden; }
 .wl-next:focus:not(:focus-visible) { outline: none; }
 @media (max-height: 640px) { .wl-art { max-width: 240px; } .wl-text h2 { font-size: 32px; } .wl-slide { padding-top: 64px; } }
 @media (prefers-reduced-motion: reduce) { .welcome, .welcome.closing, .wl-lights .bulb { animation: none; } }
+
+.version { align-self: center; background: none; border: 0; color: var(--muted); font-size: 12px; min-height: 44px; padding: 0 16px; -webkit-user-select: none; user-select: none; }

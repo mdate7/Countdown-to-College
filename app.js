@@ -23,7 +23,8 @@
       history.replaceState(null, '', u.pathname + u.search + u.hash);
     }
   } catch (e) { /* ignore */ }
-  const previewOn = ls.get(PREVIEW_KEY) === '1';
+  let previewOn = ls.get(PREVIEW_KEY) === '1';
+  const APP_VERSION = 'Version 2';
   let mode = previewOn ? ls.get(MODE_KEY) || 'real' : 'real';
   if (!['real', 'first', 'full'].includes(mode)) mode = 'real';
   const storeKey = mode === 'real' ? KEY : KEY + '-' + mode;
@@ -820,7 +821,8 @@
         '<button class="chip" type="button" data-action="welcome-show">Show it now</button></div>' : '') +
       '<p class="flabel" style="margin-top:6px">Start again</p>' +
       '<button class="btn danger" type="button" data-action="erase-all">Erase everything on this phone</button>' +
-      '<button class="btn" type="button" data-action="close-sheet">Done</button></form>', (root) => {
+      '<button class="btn" type="button" data-action="close-sheet">Done</button>' +
+      '<button class="version" type="button" data-action="version-tap">' + APP_VERSION + '</button></form>', (root) => {
       const f = $('#settings-form', root);
       f.addEventListener('submit', (ev) => { ev.preventDefault(); data.name = f.name.value.trim(); save(); closeSheet(); render(); toast('Saved'); });
     });
@@ -1025,6 +1027,7 @@
   restoreInput.addEventListener('change', () => { const f = restoreInput.files && restoreInput.files[0]; restoreInput.value = ''; if (f) importFile(f); });
 
   // ---------- Actions ----------
+  let versionTaps = 0, lastTap = 0;
   const findIn = (list, id) => data[list].find((x) => x.id === id);
   document.addEventListener('click', async (ev) => {
     const el = ev.target.closest('[data-action]');
@@ -1089,6 +1092,18 @@
         break;
       }
       case 'welcome-show': closeSheet(); showWelcome(); break;
+      case 'version-tap': {
+        // Five quick taps on the version number turn the Preview section on or off (works in the home screen app too).
+        const now = Date.now();
+        versionTaps = now - lastTap < 1500 ? versionTaps + 1 : 1; lastTap = now;
+        if (versionTaps >= 5) {
+          versionTaps = 0;
+          previewOn = !previewOn; ls.set(PREVIEW_KEY, previewOn ? '1' : null);
+          if (!previewOn && mode !== 'real') { setMode('real'); break; }
+          settingsSheet(); toast(previewOn ? 'Preview section on' : 'Preview section off');
+        }
+        break;
+      }
       case 'backup': backup(); break;
       case 'restore': restoreInput.click(); break;
       case 'share-photos': sharePhotos(); break;
@@ -1105,13 +1120,13 @@
 
   // ---------- Start ----------
   data = load();
-  // A link like …/?name=Sam sets the name the first time, so it doesn't have to live in the code.
+  // A link like …/?name=Sam sets the name if none is saved yet, so it doesn't have to live in the code.
   try {
     const u = new URL(location.href), n = u.searchParams.get('name');
     if (n) {
+      // Left in the address on purpose: a home screen icon added from this page keeps it, and the
+      // home screen app has its own storage on iPhone, so it picks the name up again on first open.
       if (!data.name) data.name = n.trim().slice(0, 40);
-      u.searchParams.delete('name');
-      history.replaceState(null, '', u.pathname + u.search + u.hash);
     }
   } catch (e) { /* ignore */ }
   save();

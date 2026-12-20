@@ -1,7 +1,6 @@
 {
   "name": "Countdown to Columbia",
   "short_name": "Columbia",
-  "start_url": "./",
   "scope": "./",
   "id": "./",
   "display": "standalone",
