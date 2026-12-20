@@ -245,3 +245,10 @@ body.wl-open { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) { .welcome, .welcome.closing, .wl-lights .bulb { animation: none; } }
 
 .version { align-self: center; background: none; border: 0; color: var(--muted); font-size: 12px; min-height: 44px; padding: 0 16px; -webkit-user-select: none; user-select: none; }
+
+/* Photo of her on a welcome slide, like a print with a white border */
+.wl-photo { width: min(56vw, 220px, 27vh); padding: 8px; background: #fff; border-radius: 14px; box-shadow: 0 14px 40px rgba(0, 0, 0, 0.35); transform: rotate(-2.5deg); }
+.wl-photo.wide { width: min(80vw, 320px, 42vh); transform: rotate(2deg); }
+.wl-photo img { display: block; width: 100%; height: auto; aspect-ratio: 4 / 5; object-fit: cover; object-position: 50% 20%; border-radius: 8px; }
+.wl-photo.wide img { aspect-ratio: 4 / 3; }
+@media (max-height: 640px) { .wl-photo { width: min(56vw, 21vh); } .wl-photo.wide { width: min(80vw, 34vh); } .wl-text p:last-child { font-size: 16px; } }
