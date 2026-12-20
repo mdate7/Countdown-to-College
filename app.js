@@ -24,13 +24,15 @@
     }
   } catch (e) { /* ignore */ }
   let previewOn = ls.get(PREVIEW_KEY) === '1';
-  const APP_VERSION = 'Version 2';
+  const APP_VERSION = 'Version 4';
   let mode = previewOn ? ls.get(MODE_KEY) || 'real' : 'real';
   if (!['real', 'first', 'full'].includes(mode)) mode = 'real';
   const storeKey = mode === 'real' ? KEY : KEY + '-' + mode;
   const photoDBName = mode === 'real' ? 'columbia-photos' : 'columbia-photos-' + mode;
   const MODE_NAMES = { real: 'Her real data', first: 'First open', full: 'Fully filled in' };
 
+  // Known date: international students move into university halls on 29 Aug 2027.
+  const HALLS_DATE = '2027-08-29';
   const EXAMPLES = {
     admin: [
       ['Accept offer and pay deposit', ''],
@@ -43,7 +45,7 @@
   };
 
   function emptyData() {
-    return { version: 1, name: '', startedAt: iso(today()), dates: { classes: '', move: '', training: '' }, admin: [], take: [], buy: [], sessions: [], goals: [], lastBackup: null };
+    return { version: 1, name: '', startedAt: iso(today()), dates: { classes: '', move: HALLS_DATE, training: '' }, hallsSeeded: true, admin: [], take: [], buy: [], sessions: [], goals: [], lastBackup: null };
   }
   function withExamples(d) {
     const t = Date.now();
@@ -58,8 +60,10 @@
     try {
       const raw = localStorage.getItem(storeKey);
       if (raw) {
-        const d = Object.assign(emptyData(), JSON.parse(raw));
+        const parsed = JSON.parse(raw);
+        const d = Object.assign(emptyData(), parsed, { hallsSeeded: !!parsed.hallsSeeded });
         d.dates = Object.assign({ classes: '', move: '', training: '' }, d.dates);
+        if (!d.hallsSeeded) { if (!d.dates.move) d.dates.move = HALLS_DATE; d.hallsSeeded = true; }
         ['admin', 'take', 'buy', 'sessions', 'goals'].forEach((k) => { if (!Array.isArray(d[k])) d[k] = []; });
         return d;
       }
@@ -77,7 +81,7 @@
     if (classes <= t) classes = new Date(t.getFullYear() + 1, 8, 8);
     const x = emptyData(), now = Date.now();
     x.startedAt = d(-10);
-    x.dates = { classes: iso(classes), move: iso(addDays(classes, -18)), training: iso(addDays(classes, -9)) };
+    x.dates = { classes: iso(classes), move: iso(new Date(classes.getFullYear(), 7, 29)), training: iso(addDays(classes, -6)) };
     x.lastBackup = new Date(now - 3 * 86400000).toISOString();
     const items = (list) => list.map(([text, done, extra], i) => Object.assign({ id: uid(), text, done: !!done, created: now + i }, extra || {}));
     x.admin = items([
@@ -112,22 +116,11 @@
       { id: uid(), name: '5k run', kind: 'time', better: 'lower', unit: '', start: 1390, target: 1290, created: d(-60), results: res([[50, 1390], [12, 1361]]) },
       { id: uid(), name: '6k erg', kind: 'time', better: 'lower', unit: '', start: null, target: 1410, created: d(-20), results: [] }
     ];
-    x.photosSeeded = false;
     return x;
   }
-  // Simple drawn stand-ins for photos, so the gallery looks full in the preview.
-  function samplePhotoSrc(i) {
-    const c = document.createElement('canvas'); c.width = 900; c.height = 1200;
-    const g = c.getContext('2d');
-    const bgs = ['#B9D9EB', '#DCEAF3', '#9CC7DF', '#C9E0EE', '#AFD3E7', '#D3E6F1'];
-    g.fillStyle = bgs[i % bgs.length]; g.fillRect(0, 0, 900, 1200);
-    g.fillStyle = '#0F2A4A';
-    let x = 0, k = i * 7;
-    while (x < 900) { const w = 60 + ((k * 37) % 90), h = 220 + ((k * 53) % 380); g.fillRect(x, 1200 - h, w - 8, h); x += w; k++; }
-    g.fillStyle = '#FFFFFF'; g.font = '700 84px Inter, sans-serif'; g.textAlign = 'center';
-    g.fillText('Sample photo', 450, 420); g.fillText(String(i + 1), 450, 520);
-    return c.toDataURL('image/jpeg', 0.8);
-  }
+  // Photos of her in Columbia that come with the app (files in the photos folder). Last in the list shows first.
+  const BUILT_IN_PHOTOS = ['row2', 'nyc4b', 'nyc3b', 'nyc4a', 'nyc3a', 'nyc2b', 'nyc1b', 'nyc1a', 'nyc2a', 'row1'];
+  const builtInId = (n) => 'built-in-' + n;
   function setMode(m) {
     ls.set(MODE_KEY, m === 'real' ? null : m);
     if (m !== 'real') { ls.set(KEY + '-' + m, null); try { indexedDB.deleteDatabase('columbia-photos-' + m); } catch (e) { /* ignore */ } }
@@ -205,7 +198,7 @@
   // ---------- Countdowns ----------
   const COUNTDOWNS = {
     classes: { label: 'First day of classes', short: 'Classes', phrase: 'the first day of classes' },
-    move: { label: 'Move to New York', short: 'Move', phrase: 'move day' },
+    move: { label: 'Move into halls', short: 'Move', phrase: 'move-in day' },
     training: { label: 'First training', short: 'Training', phrase: 'first training' }
   };
   function cd(key) {
@@ -850,22 +843,8 @@
   })();
 
   // Small scenes for each slide, in the app's colours.
-  const SKY = '#B9D9EB', GOLD = '#FFC857', RED = '#E0323E', INK = '#071526', DEEP = '#16365C';
-  const skyline = (y, fill) => {
-    let s = '', x = 0, k = 3;
-    while (x < 300) { const w = 14 + ((k * 37) % 22), h = 18 + ((k * 53) % 46); s += '<rect x="' + x + '" y="' + (y - h) + '" width="' + (w - 3) + '" height="' + h + '" fill="' + fill + '"/>'; x += w; k++; }
-    return s;
-  };
+  const SKY = '#B9D9EB', GOLD = '#FFC857', RED = '#E0323E', DEEP = '#16365C';
   const WL_ART = {
-    city: '<svg viewBox="0 0 300 170" aria-hidden="true">' +
-      '<circle cx="238" cy="40" r="18" fill="#EAF2FA" opacity="0.92"/><circle cx="247" cy="34" r="16" fill="#0F2A4A"/>' +
-      '<g fill="' + GOLD + '"><path d="M58 28l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/><circle cx="116" cy="20" r="1.6"/><circle cx="176" cy="50" r="1.3"/><circle cx="28" cy="66" r="1.3"/><circle cx="280" cy="84" r="1.4"/></g>' +
-      skyline(150, DEEP) +
-      '<rect x="132" y="70" width="16" height="80" fill="' + DEEP + '"/><path d="M132 70 l8-22 l8 22z" fill="' + DEEP + '"/><line x1="140" y1="48" x2="140" y2="34" stroke="' + DEEP + '" stroke-width="2"/>' +
-      '<g fill="' + GOLD + '" opacity="0.8"><rect x="136" y="82" width="3" height="4"/><rect x="141" y="94" width="3" height="4"/><rect x="136" y="108" width="3" height="4"/><rect x="20" y="118" width="3" height="4"/><rect x="262" y="112" width="3" height="4"/><rect x="200" y="126" width="3" height="4"/></g>' +
-      '<rect x="0" y="150" width="300" height="20" fill="#EAF2FA"/>' +
-      '<rect x="196" y="128" width="40" height="28" rx="3" fill="' + RED + '"/><path d="M216 128 v28 M196 140 h40" stroke="' + GOLD + '" stroke-width="5"/>' +
-      '<path d="M216 128 q-14-12-18-2 q4 6 18 2z M216 128 q14-12 18-2 q-4 6-18 2z" fill="' + GOLD + '"/></svg>',
     countdown: '<svg viewBox="0 0 300 170" aria-hidden="true">' +
       '<rect x="80" y="20" width="140" height="132" rx="16" fill="#EAF2FA"/><rect x="80" y="20" width="140" height="34" rx="16" fill="' + RED + '"/><rect x="80" y="40" width="140" height="14" fill="' + RED + '"/>' +
       '<rect x="110" y="10" width="8" height="22" rx="4" fill="' + SKY + '"/><rect x="182" y="10" width="8" height="22" rx="4" fill="' + SKY + '"/>' +
@@ -878,14 +857,6 @@
       '<rect x="176" y="62" width="86" height="96" rx="12" fill="' + SKY + '"/><rect x="204" y="46" width="30" height="20" rx="6" fill="none" stroke="' + SKY + '" stroke-width="6"/>' +
       '<rect x="176" y="96" width="86" height="8" fill="#9CC7DF"/><circle cx="192" cy="160" r="5" fill="' + DEEP + '"/><circle cx="246" cy="160" r="5" fill="' + DEEP + '"/>' +
       '<path d="M219 62 v96" stroke="' + RED + '" stroke-width="6"/></svg>',
-    train: '<svg viewBox="0 0 300 170" aria-hidden="true">' +
-      '<rect x="58" y="22" width="184" height="124" rx="14" fill="#12233A" stroke="#2A4566"/>' +
-      '<text x="150" y="54" text-anchor="middle" font-family="Inter, sans-serif" font-weight="600" font-size="11" letter-spacing="2" fill="#8FA6BF">2K GOAL</text>' +
-      '<text x="150" y="94" text-anchor="middle" font-family="DM Serif Display, Georgia, serif" font-size="40" fill="#EAF2FA">On track</text>' +
-      '<path d="M76 130 L104 124 L132 126 L160 118 L188 114 L222 106" fill="none" stroke="' + SKY + '" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>' +
-      '<circle cx="222" cy="106" r="4.5" fill="' + GOLD + '"/>' +
-      '<path d="M206 8 h40 v30 h-40z" fill="' + RED + '"/><path d="M226 8 v30 M206 22 h40" stroke="' + GOLD + '" stroke-width="5"/>' +
-      '<path d="M226 8 q-14-12-18-2 q4 6 18 2z M226 8 q14-12 18-2 q-4 6-18 2z" fill="' + GOLD + '"/></svg>',
     safe: '<svg viewBox="0 0 300 170" aria-hidden="true">' +
       '<rect x="108" y="14" width="84" height="150" rx="16" fill="#12233A" stroke="#2A4566" stroke-width="2"/>' +
       '<rect x="136" y="22" width="28" height="5" rx="2.5" fill="#2A4566"/>' +
@@ -897,18 +868,19 @@
   function welcomeSlides() {
     const nm = data.name ? ', ' + esc(data.name) : '';
     return [
-      { art: 'city', kicker: 'A present for you', title: 'Merry Christmas' + nm, body: 'Here’s your own countdown to Columbia. Everything for the big move, in one place. Have a quick look round.' },
-      { art: 'countdown', kicker: 'Countdowns', title: 'Every day closer', body: 'Days to go until classes start, the move to New York and your first training. Add each date as you find it out.' },
-      { art: 'lists', kicker: 'Get organised', title: 'Lists for everything', body: 'Tick off the admin, and keep track of what to take and what to buy before you go.' },
-      { art: 'train', kicker: 'Arrive ready', title: 'Summer training', body: 'Plan your weeks, tick off sessions, and set goals for move day to see if you’re on track.' },
-      { art: 'safe', kicker: 'All yours', title: 'Kept on your phone', body: 'Your lists and photos stay on this phone, nowhere else. Tap Back up now and then to keep a copy safe.' }
+      { photo: 'nyc2a', kicker: 'A present for you', title: 'Merry Christmas' + nm, body: 'Here’s your own countdown to Columbia. Everything for the big move, in one place. Have a quick look round.' },
+      { art: 'countdown', kicker: 'Countdowns', title: 'Every day closer', body: 'Days to go until you move into halls, classes start and your first training. Add the dates still to come as you find them out.' },
+      { photo: 'row1', kicker: 'Arrive ready', title: 'Summer training', body: 'Plan your weeks, tick off sessions, and set goals for move-in day to see if you’re on track.' },
+      { art: 'safe', kicker: 'All yours', title: 'Kept on your phone', body: 'Your lists and photos stay on this phone, nowhere else. Tap Back up now and then to keep a copy safe.' },
+      { art: 'lists', kicker: 'Last thing', title: 'Get organised', body: 'Tick off the admin, and keep track of what to take and what to buy. Then all that’s left is New York.' }
     ];
   }
 
   function showWelcome() {
     if (document.getElementById('welcome')) return;
     const slides = welcomeSlides();
-    const c = cd('classes');
+    // The calendar on the countdown slide shows the nearest date she has: halls move-in, else first class.
+    const c = [cd('move'), cd('classes'), cd('training')].filter((x) => x && x.days > 0).sort((a, b) => a.days - b.days)[0];
     const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
     let snow = '';
     if (!reduce) {
@@ -925,7 +897,8 @@
       '<button type="button" class="wl-skip" data-wl="done">Skip</button>' +
       '<div class="wl-track">' + slides.map((s, i) =>
         '<section class="wl-slide" aria-roledescription="slide" aria-label="' + (i + 1) + ' of ' + slides.length + '">' +
-        '<div class="wl-art">' + WL_ART[s.art].replace('{{days}}', c && c.days > 0 ? c.days : 'TBC') + '</div>' +
+        (s.photo ? '<div class="wl-photo' + (s.photo.startsWith('row') ? ' wide' : '') + '"><img src="photos/' + s.photo + '.jpg" alt=""></div>'
+          : '<div class="wl-art">' + WL_ART[s.art].replace('{{days}}', c && c.days > 0 ? c.days : 'TBC') + '</div>') +
         '<div class="wl-text"><p class="wl-kicker">' + s.kicker + '</p><h2>' + s.title + '</h2><p>' + s.body + '</p></div></section>').join('') + '</div>' +
       '<div class="wl-foot"><div class="wl-dots">' + slides.map((_, i) => '<button type="button" class="wl-dot" data-wl="go" data-i="' + i + '" aria-label="Slide ' + (i + 1) + '"></button>').join('') + '</div>' +
       '<button type="button" class="btn primary wl-next" data-wl="next">Next</button></div>';
@@ -997,7 +970,7 @@
     const have = new Set(photos.map((p) => p.id));
     let n = 0;
     for (const p of list) {
-      if (!p || typeof p.src !== 'string' || !/^data:image\/(jpeg|png|webp|gif);base64,/.test(p.src)) continue;
+      if (!p || typeof p.src !== 'string' || !/^(data:image\/(jpeg|png|webp|gif);base64,|photos\/[a-z0-9-]+\.jpg$)/.test(p.src)) continue;
       if (have.has(p.id)) continue;
       await photoDB.put({ id: typeof p.id === 'string' ? p.id : uid(), src: p.src, added: Number(p.added) || Date.now() + n });
       n++;
@@ -1132,9 +1105,14 @@
   save();
   render();
   refreshPhotos().then(async () => {
-    if (mode === 'full' && !data.photosSeeded) {
-      for (let i = 0; i < 6; i++) await photoDB.put({ id: uid(), src: samplePhotoSrc(i), added: Date.now() + i }).catch(() => {});
-      data.photosSeeded = true; save(); refreshPhotos();
+    // Adds the built-in photos once. If she deletes one later it stays deleted.
+    if (!data.builtInPhotosAdded) {
+      const have = new Set(photos.map((p) => p.id)), base = Date.now();
+      for (let i = 0; i < BUILT_IN_PHOTOS.length; i++) {
+        const n = BUILT_IN_PHOTOS[i];
+        if (!have.has(builtInId(n))) await photoDB.put({ id: builtInId(n), src: 'photos/' + n + '.jpg', added: base + i }).catch(() => {});
+      }
+      data.builtInPhotosAdded = true; save(); refreshPhotos();
     }
   });
   if (shouldShowWelcome()) showWelcome();

@@ -1,10 +1,12 @@
 // Keeps the app working offline. Bump VERSION whenever any file changes.
-const VERSION = 'columbia-v3';
+const VERSION = 'columbia-v5';
 const FILES = [
   './', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
   'icons/icon-maskable-192.png', 'icons/icon-maskable-512.png',
-  'fonts/dm-serif-display.woff2', 'fonts/inter-var.woff2'
+  'fonts/dm-serif-display.woff2', 'fonts/inter-var.woff2',
+  'photos/nyc1a.jpg', 'photos/nyc1b.jpg', 'photos/nyc2a.jpg', 'photos/nyc2b.jpg', 'photos/nyc3a.jpg',
+  'photos/nyc3b.jpg', 'photos/nyc4a.jpg', 'photos/nyc4b.jpg', 'photos/row1.jpg', 'photos/row2.jpg'
 ];
 
 self.addEventListener('install', (e) => {

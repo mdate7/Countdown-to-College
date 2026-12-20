@@ -8,6 +8,7 @@ A home-screen web app for iPhone: countdowns to the first day of classes, the mo
 - Works offline once opened (service worker). **Bump `VERSION` in `sw.js` whenever any file changes**, so phones pick up the update.
 - Her name is not in the code. Send her the link with `?name=…` on the end (or type it in Settings). The manifest has no start_url on purpose, so the home screen icon keeps that address.
 - Photos can be shared as a file: Settings → Share photos only on one phone, then Restore or import on hers.
+- Ten photos come built in (the `photos` folder). They are added to the gallery once on first open, and two of them appear in the welcome slides. If she deletes one it stays deleted. Remove a file from `photos/`, `BUILT_IN_PHOTOS` in app.js and `sw.js` to take it out of the app.
 
 ## Hosting
 GitHub Pages: Settings → Pages → Deploy from a branch → `main`, folder `/ (root)`.
@@ -17,7 +18,7 @@ Fonts: DM Serif Display and Inter, both under the SIL Open Font License.
 ## Preview modes (for setting up, not for her)
 In Settings, tap the version number at the bottom five times quickly (works in the home screen app). Or open the site with `?preview=1` on the end of the link. Settings then shows a Preview section on that phone only:
 - **First open:** what she sees the first time, with example items.
-- **Fully filled in:** sample dates, lists, training, goals and stand-in photos.
+- **Fully filled in:** sample dates, lists, training, goals. The gallery shows the built-in photos.
 - **Her real data:** back to normal.
 
 Preview copies are kept separately, so her data is never touched. The same section controls the Christmas welcome slides (Off / Once / Every open, plus Show it now). Five taps again (or `?preview=0`) hides it.
