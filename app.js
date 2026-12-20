@@ -5,6 +5,30 @@
   // ---------- Storage ----------
   const KEY = 'columbia-countdown-v1';
   const APP_ID = 'columbia-countdown';
+  const ls = {
+    get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set: (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* no storage */ } }
+  };
+
+  // Preview modes, for whoever is setting the app up. Hidden unless this phone has opened the link with ?preview=1
+  // (?preview=0 hides them again). 'real' is her data. 'first' (as on first open) and 'full' (filled in with sample data)
+  // are throwaway copies kept under their own keys, made fresh each time they're switched on, so her data is never touched.
+  const PREVIEW_KEY = KEY + '-preview', MODE_KEY = KEY + '-mode';
+  try {
+    const u = new URL(location.href), p = u.searchParams.get('preview');
+    if (p !== null) {
+      ls.set(PREVIEW_KEY, p === '0' ? null : '1');
+      if (p === '0') ls.set(MODE_KEY, null);
+      u.searchParams.delete('preview');
+      history.replaceState(null, '', u.pathname + u.search + u.hash);
+    }
+  } catch (e) { /* ignore */ }
+  const previewOn = ls.get(PREVIEW_KEY) === '1';
+  let mode = previewOn ? ls.get(MODE_KEY) || 'real' : 'real';
+  if (!['real', 'first', 'full'].includes(mode)) mode = 'real';
+  const storeKey = mode === 'real' ? KEY : KEY + '-' + mode;
+  const photoDBName = mode === 'real' ? 'columbia-photos' : 'columbia-photos-' + mode;
+  const MODE_NAMES = { real: 'Her real data', first: 'First open', full: 'Fully filled in' };
 
   const EXAMPLES = {
     admin: [
@@ -31,7 +55,7 @@
   let data;
   function load() {
     try {
-      const raw = localStorage.getItem(KEY);
+      const raw = localStorage.getItem(storeKey);
       if (raw) {
         const d = Object.assign(emptyData(), JSON.parse(raw));
         d.dates = Object.assign({ classes: '', move: '', training: '' }, d.dates);
@@ -39,10 +63,78 @@
         return d;
       }
     } catch (e) { /* start fresh */ }
-    return withExamples(emptyData());
+    const fresh = mode === 'full' ? sampleFull() : withExamples(emptyData());
+    // Preview copies borrow her name from the real data so they look like hers.
+    if (mode !== 'real') { try { fresh.name = (JSON.parse(localStorage.getItem(KEY) || '{}').name) || ''; } catch (e) { /* ignore */ } }
+    return fresh;
+  }
+
+  // ---------- Sample data for the "Fully filled in" preview ----------
+  function sampleFull() {
+    const t = today(), d = (n) => iso(addDays(t, n));
+    let classes = new Date(t.getFullYear(), 8, 8);
+    if (classes <= t) classes = new Date(t.getFullYear() + 1, 8, 8);
+    const x = emptyData(), now = Date.now();
+    x.startedAt = d(-10);
+    x.dates = { classes: iso(classes), move: iso(addDays(classes, -18)), training: iso(addDays(classes, -9)) };
+    x.lastBackup = new Date(now - 3 * 86400000).toISOString();
+    const items = (list) => list.map(([text, done, extra], i) => Object.assign({ id: uid(), text, done: !!done, created: now + i }, extra || {}));
+    x.admin = items([
+      ['Accept offer and pay deposit', true, { due: '', doneAt: d(-8) }],
+      ['Medical and immunisation forms', true, { due: '', doneAt: d(-3) }],
+      ['Student visa appointment', false, { due: d(10) }],
+      ['Send final school grades', false, { due: d(45) }],
+      ['Housing form', false, { due: d(70) }],
+      ['Book flights to New York', false, { due: '' }],
+      ['Open a US bank account', false, { due: '' }],
+      ['Sort out a US phone plan', false, { due: '' }]
+    ]);
+    x.take = items([
+      ['Passport and visa papers', false, { note: 'Hand luggage' }], ['Acceptance letter (printed)', true, { note: 'Hand luggage' }],
+      ['Rowing kit and spikes', false], ['Heart rate strap', true], ['Club blade for the wall', true], ['Photos from home', false],
+      ['UK to US plug adapters', true], ['Winter coat', false], ['Laptop and chargers', false], ['Favourite hoodie', false]
+    ]);
+    x.buy = items([
+      ['Large suitcase', true, { note: 'For the flight out' }], ['US phone plan', true], ['Bedding (twin XL)', false, { note: 'Buy when I land' }],
+      ['Desk lamp', false, { note: 'Buy when I land' }], ['Waterproof watch', false], ['Shower caddy', false], ['Winter boots', false]
+    ]);
+    const week = [['Erg 3 × 20 min steady', 'Rate 20'], ['Weights: legs and core', '45 min'], ['Erg 8 × 500m', '2 min rest'], ['Run 40 min easy', 'Zone 2'], ['Weights: upper body', '45 min'], ['Erg 2 × 6k', 'Rate 24'], ['Rest day', '']];
+    const mon = mondayOf(t);
+    for (let w = -2; w <= 2; w++) week.forEach(([title, detail], i) => {
+      const day = addDays(mon, w * 7 + i);
+      x.sessions.push({ id: uid(), date: iso(day), title, detail, done: day < t && !(w === -1 && i === 3), created: now + w * 10 + i });
+    });
+    const res = (list) => list.map(([ago, value]) => ({ id: uid(), date: d(-ago), value }));
+    x.goals = [
+      { id: uid(), name: '2k erg', kind: 'time', better: 'lower', unit: '', start: 451, target: 435, created: d(-75), results: res([[70, 451], [45, 447.2], [20, 444.8], [5, 442.1]]) },
+      { id: uid(), name: 'Back squat (1 rep max)', kind: 'number', better: 'higher', unit: 'kg', start: 70, target: 80, created: d(-75), results: res([[60, 70], [30, 72.5], [6, 75]]) },
+      { id: uid(), name: '5k run', kind: 'time', better: 'lower', unit: '', start: 1390, target: 1290, created: d(-60), results: res([[50, 1390], [12, 1361]]) },
+      { id: uid(), name: '6k erg', kind: 'time', better: 'lower', unit: '', start: null, target: 1410, created: d(-20), results: [] }
+    ];
+    x.photosSeeded = false;
+    return x;
+  }
+  // Simple drawn stand-ins for photos, so the gallery looks full in the preview.
+  function samplePhotoSrc(i) {
+    const c = document.createElement('canvas'); c.width = 900; c.height = 1200;
+    const g = c.getContext('2d');
+    const bgs = ['#B9D9EB', '#DCEAF3', '#9CC7DF', '#C9E0EE', '#AFD3E7', '#D3E6F1'];
+    g.fillStyle = bgs[i % bgs.length]; g.fillRect(0, 0, 900, 1200);
+    g.fillStyle = '#0F2A4A';
+    let x = 0, k = i * 7;
+    while (x < 900) { const w = 60 + ((k * 37) % 90), h = 220 + ((k * 53) % 380); g.fillRect(x, 1200 - h, w - 8, h); x += w; k++; }
+    g.fillStyle = '#FFFFFF'; g.font = '700 84px Inter, sans-serif'; g.textAlign = 'center';
+    g.fillText('Sample photo', 450, 420); g.fillText(String(i + 1), 450, 520);
+    return c.toDataURL('image/jpeg', 0.8);
+  }
+  function setMode(m) {
+    ls.set(MODE_KEY, m === 'real' ? null : m);
+    if (m !== 'real') { ls.set(KEY + '-' + m, null); try { indexedDB.deleteDatabase('columbia-photos-' + m); } catch (e) { /* ignore */ } }
+    location.hash = '#/';
+    location.reload();
   }
   function save() {
-    try { localStorage.setItem(KEY, JSON.stringify(data)); }
+    try { localStorage.setItem(storeKey, JSON.stringify(data)); }
     catch (e) { toast('Could not save. Is the phone out of storage?'); }
   }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
@@ -51,7 +143,7 @@
   const photoDB = (() => {
     let dbp = null;
     const open = () => dbp || (dbp = new Promise((res, rej) => {
-      const r = indexedDB.open('columbia-photos', 1);
+      const r = indexedDB.open(photoDBName, 1);
       r.onupgradeneeded = () => r.result.createObjectStore('photos', { keyPath: 'id' });
       r.onsuccess = () => res(r.result);
       r.onerror = () => rej(r.error);
@@ -156,7 +248,8 @@
 
   // ---------- Home ----------
   function renderHome() {
-    return '<header class="top"><div><p class="eyebrow">Countdown to</p><h1 class="title-xl">Columbia</h1><p class="sub">' + (data.name ? esc(data.name) + ' · ' : '') + 'New York</p></div>' +
+    return (mode !== 'real' ? '<div class="preview-bar"><span><b>Preview:</b> ' + MODE_NAMES[mode] + '. Her data isn’t touched.</span><button type="button" data-action="mode-real">Back to real</button></div>' : '') +
+      '<header class="top"><div><p class="eyebrow">Countdown to</p><h1 class="title-xl">Columbia</h1><p class="sub">' + (data.name ? esc(data.name) + ' · ' : '') + 'New York</p></div>' +
       '<button class="icon-btn" type="button" data-action="settings" aria-label="Settings and backup">' + GEAR + '</button></header>' +
       heroCard() +
       '<div class="grid2">' + miniCard('move') + miniCard('training') + '</div>' +
@@ -719,12 +812,158 @@
       '<div class="btn-row"><button class="btn" type="button" data-action="backup">Back up</button><button class="btn" type="button" data-action="restore">Restore or import</button></div>' +
       '<button class="btn" type="button" data-action="share-photos"' + (photos.length ? '' : ' disabled') + '>Share photos only</button>' +
       '<p class="hint">“Restore or import” also takes a photos file someone has shared with you, and adds them to the gallery.</p>' +
+      (previewOn ? '<p class="flabel" style="margin-top:6px">Preview (only shows on this phone)</p>' +
+        '<p class="hint">See the app as she will on first open, or fully filled in with sample data. Her real data is kept separately and not touched.</p>' +
+        '<div class="chips">' + ['real', 'first', 'full'].map((m) => '<button class="chip' + (mode === m ? ' on' : '') + '" type="button" data-action="mode-' + m + '" aria-pressed="' + (mode === m) + '">' + MODE_NAMES[m] + '</button>').join('') + '</div>' +
+        '<p class="hint">Christmas welcome slides when the app opens. Once means until she taps through them.</p>' +
+        '<div class="chips">' + [['off', 'Off'], ['once', 'Once'], ['always', 'Every open']].map(([v, l]) => '<button class="chip' + (welcomeSetting() === v ? ' on' : '') + '" type="button" data-action="welcome-' + v + '" aria-pressed="' + (welcomeSetting() === v) + '">' + l + '</button>').join('') +
+        '<button class="chip" type="button" data-action="welcome-show">Show it now</button></div>' : '') +
       '<p class="flabel" style="margin-top:6px">Start again</p>' +
       '<button class="btn danger" type="button" data-action="erase-all">Erase everything on this phone</button>' +
       '<button class="btn" type="button" data-action="close-sheet">Done</button></form>', (root) => {
       const f = $('#settings-form', root);
       f.addEventListener('submit', (ev) => { ev.preventDefault(); data.name = f.name.value.trim(); save(); closeSheet(); render(); toast('Saved'); });
     });
+  }
+
+  // ---------- Christmas welcome carousel ----------
+  // Full-screen slides shown when the app opens. The setting lives outside her data (not in backups or preview modes):
+  // 'off', 'once' (until she taps through, the default) or 'always' (every open, for testing).
+  const WELCOME_KEY = KEY + '-welcome', WELCOME_SEEN_KEY = KEY + '-welcome-seen';
+  const welcomeSetting = () => { const v = ls.get(WELCOME_KEY); return ['off', 'once', 'always'].includes(v) ? v : 'once'; };
+  function setWelcome(v) { ls.set(WELCOME_KEY, v); if (v === 'once') ls.set(WELCOME_SEEN_KEY, null); }
+  function shouldShowWelcome() {
+    const v = welcomeSetting();
+    return v === 'always' || (v === 'once' && !ls.get(WELCOME_SEEN_KEY));
+  }
+
+  const LIGHTS = (() => {
+    const cols = ['#E0323E', '#FFC857', '#B9D9EB', '#FFFFFF', '#7CC4A4'];
+    let s = '<svg class="wl-lights" viewBox="0 0 390 44" preserveAspectRatio="none" aria-hidden="true"><path d="M-5 6 Q48 34 97 10 T195 10 T292 10 T395 6" fill="none" stroke="#3A5A80" stroke-width="1.5"/>';
+    for (let i = 0; i < 14; i++) {
+      const x = 10 + i * 27.5, tt = (x % 97.5) / 97.5, y = 8 + Math.sin(tt * Math.PI) * (i < 4 ? 16 : 12);
+      s += '<ellipse class="bulb b' + (i % 3) + '" cx="' + x.toFixed(1) + '" cy="' + (y + 7).toFixed(1) + '" rx="3.6" ry="5.4" fill="' + cols[i % cols.length] + '"/>';
+    }
+    return s + '</svg>';
+  })();
+
+  // Small scenes for each slide, in the app's colours.
+  const SKY = '#B9D9EB', GOLD = '#FFC857', RED = '#E0323E', INK = '#071526', DEEP = '#16365C';
+  const skyline = (y, fill) => {
+    let s = '', x = 0, k = 3;
+    while (x < 300) { const w = 14 + ((k * 37) % 22), h = 18 + ((k * 53) % 46); s += '<rect x="' + x + '" y="' + (y - h) + '" width="' + (w - 3) + '" height="' + h + '" fill="' + fill + '"/>'; x += w; k++; }
+    return s;
+  };
+  const WL_ART = {
+    city: '<svg viewBox="0 0 300 170" aria-hidden="true">' +
+      '<circle cx="238" cy="40" r="18" fill="#EAF2FA" opacity="0.92"/><circle cx="247" cy="34" r="16" fill="#0F2A4A"/>' +
+      '<g fill="' + GOLD + '"><path d="M58 28l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/><circle cx="116" cy="20" r="1.6"/><circle cx="176" cy="50" r="1.3"/><circle cx="28" cy="66" r="1.3"/><circle cx="280" cy="84" r="1.4"/></g>' +
+      skyline(150, DEEP) +
+      '<rect x="132" y="70" width="16" height="80" fill="' + DEEP + '"/><path d="M132 70 l8-22 l8 22z" fill="' + DEEP + '"/><line x1="140" y1="48" x2="140" y2="34" stroke="' + DEEP + '" stroke-width="2"/>' +
+      '<g fill="' + GOLD + '" opacity="0.8"><rect x="136" y="82" width="3" height="4"/><rect x="141" y="94" width="3" height="4"/><rect x="136" y="108" width="3" height="4"/><rect x="20" y="118" width="3" height="4"/><rect x="262" y="112" width="3" height="4"/><rect x="200" y="126" width="3" height="4"/></g>' +
+      '<rect x="0" y="150" width="300" height="20" fill="#EAF2FA"/>' +
+      '<rect x="196" y="128" width="40" height="28" rx="3" fill="' + RED + '"/><path d="M216 128 v28 M196 140 h40" stroke="' + GOLD + '" stroke-width="5"/>' +
+      '<path d="M216 128 q-14-12-18-2 q4 6 18 2z M216 128 q14-12 18-2 q-4 6-18 2z" fill="' + GOLD + '"/></svg>',
+    countdown: '<svg viewBox="0 0 300 170" aria-hidden="true">' +
+      '<rect x="80" y="20" width="140" height="132" rx="16" fill="#EAF2FA"/><rect x="80" y="20" width="140" height="34" rx="16" fill="' + RED + '"/><rect x="80" y="40" width="140" height="14" fill="' + RED + '"/>' +
+      '<rect x="110" y="10" width="8" height="22" rx="4" fill="' + SKY + '"/><rect x="182" y="10" width="8" height="22" rx="4" fill="' + SKY + '"/>' +
+      '<text x="150" y="44" text-anchor="middle" font-family="Inter, sans-serif" font-weight="700" font-size="12" letter-spacing="2" fill="#fff">DAYS TO GO</text>' +
+      '<text x="150" y="122" text-anchor="middle" font-family="DM Serif Display, Georgia, serif" font-size="64" fill="#0F2A4A">' + '{{days}}' + '</text>' +
+      '<path d="M236 60l3 8 8 3-8 3-3 8-3-8-8-3 8-3z M58 104l2 6 6 2-6 2-2 6-2-6-6-2 6-2z" fill="' + GOLD + '"/></svg>',
+    lists: '<svg viewBox="0 0 300 170" aria-hidden="true">' +
+      '<rect x="44" y="18" width="120" height="140" rx="14" fill="#EAF2FA"/>' +
+      [44, 78, 112].map((y, i) => '<rect x="60" y="' + y + '" width="18" height="18" rx="5" fill="' + (i < 2 ? '#1D4F91' : '#fff') + '" stroke="#1D4F91" stroke-width="2"/>' + (i < 2 ? '<path d="M64 ' + (y + 9) + 'l4 4 7-8" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>' : '') + '<rect x="88" y="' + (y + 5) + '" width="' + [56, 44, 60][i] + '" height="8" rx="4" fill="' + SKY + '"/>').join('') +
+      '<rect x="176" y="62" width="86" height="96" rx="12" fill="' + SKY + '"/><rect x="204" y="46" width="30" height="20" rx="6" fill="none" stroke="' + SKY + '" stroke-width="6"/>' +
+      '<rect x="176" y="96" width="86" height="8" fill="#9CC7DF"/><circle cx="192" cy="160" r="5" fill="' + DEEP + '"/><circle cx="246" cy="160" r="5" fill="' + DEEP + '"/>' +
+      '<path d="M219 62 v96" stroke="' + RED + '" stroke-width="6"/></svg>',
+    train: '<svg viewBox="0 0 300 170" aria-hidden="true">' +
+      '<rect x="58" y="22" width="184" height="124" rx="14" fill="#12233A" stroke="#2A4566"/>' +
+      '<text x="150" y="54" text-anchor="middle" font-family="Inter, sans-serif" font-weight="600" font-size="11" letter-spacing="2" fill="#8FA6BF">2K GOAL</text>' +
+      '<text x="150" y="94" text-anchor="middle" font-family="DM Serif Display, Georgia, serif" font-size="40" fill="#EAF2FA">On track</text>' +
+      '<path d="M76 130 L104 124 L132 126 L160 118 L188 114 L222 106" fill="none" stroke="' + SKY + '" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>' +
+      '<circle cx="222" cy="106" r="4.5" fill="' + GOLD + '"/>' +
+      '<path d="M206 8 h40 v30 h-40z" fill="' + RED + '"/><path d="M226 8 v30 M206 22 h40" stroke="' + GOLD + '" stroke-width="5"/>' +
+      '<path d="M226 8 q-14-12-18-2 q4 6 18 2z M226 8 q14-12 18-2 q-4 6-18 2z" fill="' + GOLD + '"/></svg>',
+    safe: '<svg viewBox="0 0 300 170" aria-hidden="true">' +
+      '<rect x="108" y="14" width="84" height="150" rx="16" fill="#12233A" stroke="#2A4566" stroke-width="2"/>' +
+      '<rect x="136" y="22" width="28" height="5" rx="2.5" fill="#2A4566"/>' +
+      '<rect x="120" y="38" width="60" height="44" rx="6" fill="' + SKY + '"/><path d="M120 82 v-12 h8 v-10 h7 v14 h6 v-20 h8 v18 h7 v-8 h10 v18z" fill="' + DEEP + '"/><circle cx="168" cy="50" r="5" fill="#fff"/>' +
+      '<rect x="120" y="90" width="28" height="28" rx="5" fill="#2A4566"/><rect x="152" y="90" width="28" height="28" rx="5" fill="#2A4566"/><rect x="120" y="122" width="28" height="28" rx="5" fill="#2A4566"/><rect x="152" y="122" width="28" height="28" rx="5" fill="#2A4566"/>' +
+      '<path d="M206 70 l18 -8 l18 8 v16 q0 18-18 26 q-18-8-18-26z" fill="' + SKY + '"/><path d="M215 86 l6 6 l12-12" fill="none" stroke="#0F2A4A" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+  };
+
+  function welcomeSlides() {
+    const nm = data.name ? ', ' + esc(data.name) : '';
+    return [
+      { art: 'city', kicker: 'A present for you', title: 'Merry Christmas' + nm, body: 'Here’s your own countdown to Columbia. Everything for the big move, in one place. Have a quick look round.' },
+      { art: 'countdown', kicker: 'Countdowns', title: 'Every day closer', body: 'Days to go until classes start, the move to New York and your first training. Add each date as you find it out.' },
+      { art: 'lists', kicker: 'Get organised', title: 'Lists for everything', body: 'Tick off the admin, and keep track of what to take and what to buy before you go.' },
+      { art: 'train', kicker: 'Arrive ready', title: 'Summer training', body: 'Plan your weeks, tick off sessions, and set goals for move day to see if you’re on track.' },
+      { art: 'safe', kicker: 'All yours', title: 'Kept on your phone', body: 'Your lists and photos stay on this phone, nowhere else. Tap Back up now and then to keep a copy safe.' }
+    ];
+  }
+
+  function showWelcome() {
+    if (document.getElementById('welcome')) return;
+    const slides = welcomeSlides();
+    const c = cd('classes');
+    const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let snow = '';
+    if (!reduce) {
+      for (let i = 0; i < 42; i++) {
+        const size = (2 + Math.random() * 4).toFixed(1);
+        snow += '<i style="left:' + (Math.random() * 100).toFixed(1) + '%;width:' + size + 'px;height:' + size + 'px;opacity:' + (0.35 + Math.random() * 0.55).toFixed(2) +
+          ';animation-duration:' + (7 + Math.random() * 9).toFixed(1) + 's,' + (3 + Math.random() * 3).toFixed(1) + 's;animation-delay:-' + (Math.random() * 14).toFixed(1) + 's,-' + (Math.random() * 3).toFixed(1) + 's"></i>';
+      }
+    }
+    const el = document.createElement('div');
+    el.id = 'welcome'; el.className = 'welcome';
+    el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Welcome');
+    el.innerHTML = '<div class="wl-snow" aria-hidden="true">' + snow + '</div>' + LIGHTS +
+      '<button type="button" class="wl-skip" data-wl="done">Skip</button>' +
+      '<div class="wl-track">' + slides.map((s, i) =>
+        '<section class="wl-slide" aria-roledescription="slide" aria-label="' + (i + 1) + ' of ' + slides.length + '">' +
+        '<div class="wl-art">' + WL_ART[s.art].replace('{{days}}', c && c.days > 0 ? c.days : 'TBC') + '</div>' +
+        '<div class="wl-text"><p class="wl-kicker">' + s.kicker + '</p><h2>' + s.title + '</h2><p>' + s.body + '</p></div></section>').join('') + '</div>' +
+      '<div class="wl-foot"><div class="wl-dots">' + slides.map((_, i) => '<button type="button" class="wl-dot" data-wl="go" data-i="' + i + '" aria-label="Slide ' + (i + 1) + '"></button>').join('') + '</div>' +
+      '<button type="button" class="btn primary wl-next" data-wl="next">Next</button></div>';
+    document.body.appendChild(el);
+    document.body.classList.add('wl-open');
+
+    const track = el.querySelector('.wl-track'), dots = el.querySelectorAll('.wl-dot'), next = el.querySelector('.wl-next');
+    const idx = () => Math.round(track.scrollLeft / track.clientWidth);
+    const go = (i) => track.scrollTo({ left: i * track.clientWidth, behavior: reduce ? 'auto' : 'smooth' });
+    const sync = () => {
+      const i = idx(), last = i >= slides.length - 1;
+      dots.forEach((d, k) => { d.classList.toggle('on', k === i); d.setAttribute('aria-current', k === i ? 'step' : 'false'); });
+      next.textContent = last ? 'Let’s go' : 'Next';
+      next.dataset.wl = last ? 'done' : 'next';
+      el.querySelector('.wl-skip').style.visibility = last ? 'hidden' : 'visible';
+    };
+    track.addEventListener('scroll', () => requestAnimationFrame(sync), { passive: true });
+    el.addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-wl]');
+      if (!b) return;
+      ev.stopPropagation();
+      if (b.dataset.wl === 'next') go(idx() + 1);
+      else if (b.dataset.wl === 'go') go(Number(b.dataset.i));
+      else if (b.dataset.wl === 'done') closeWelcome();
+    });
+    el.addEventListener('keydown', (ev) => {
+      if (ev.key === 'ArrowRight') go(Math.min(idx() + 1, slides.length - 1));
+      else if (ev.key === 'ArrowLeft') go(Math.max(idx() - 1, 0));
+      else if (ev.key === 'Escape') closeWelcome();
+    });
+    sync();
+    next.focus({ preventScroll: true });
+  }
+  function closeWelcome() {
+    const el = document.getElementById('welcome');
+    if (!el) return;
+    ls.set(WELCOME_SEEN_KEY, '1');
+    el.classList.add('closing');
+    document.body.classList.remove('wl-open');
+    setTimeout(() => el.remove(), 380);
   }
 
   // ---------- Backup & restore ----------
@@ -843,6 +1082,13 @@
       case 'delete-photo':
         if (confirm('Delete this photo from the phone?')) { await photoDB.del(id); await refreshPhotos(); viewIdx = Math.min(viewIdx, photos.length - 1); drawViewer(); toast('Photo deleted'); }
         break;
+      case 'mode-real': case 'mode-first': case 'mode-full': if (a.slice(5) !== mode || a === 'mode-first' || a === 'mode-full') setMode(a.slice(5)); else closeSheet(); break;
+      case 'welcome-off': case 'welcome-once': case 'welcome-always': {
+        const v = a.slice(8); setWelcome(v); settingsSheet();
+        toast(v === 'off' ? 'Welcome slides off' : v === 'once' ? 'Welcome slides will show next open' : 'Welcome slides show every open');
+        break;
+      }
+      case 'welcome-show': closeSheet(); showWelcome(); break;
       case 'backup': backup(); break;
       case 'restore': restoreInput.click(); break;
       case 'share-photos': sharePhotos(); break;
@@ -870,7 +1116,13 @@
   } catch (e) { /* ignore */ }
   save();
   render();
-  refreshPhotos();
+  refreshPhotos().then(async () => {
+    if (mode === 'full' && !data.photosSeeded) {
+      for (let i = 0; i < 6; i++) await photoDB.put({ id: uid(), src: samplePhotoSrc(i), added: Date.now() + i }).catch(() => {});
+      data.photosSeeded = true; save(); refreshPhotos();
+    }
+  });
+  if (shouldShowWelcome()) showWelcome();
 
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

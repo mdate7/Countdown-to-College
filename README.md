@@ -13,3 +13,11 @@ A home-screen web app for iPhone: countdowns to the first day of classes, the mo
 GitHub Pages: Settings → Pages → Deploy from a branch → `main`, folder `/ (root)`.
 
 Fonts: DM Serif Display and Inter, both under the SIL Open Font License.
+
+## Preview modes (for setting up, not for her)
+Open the site once with `?preview=1` on the end of the link. Settings then shows a Preview section on that phone only:
+- **First open:** what she sees the first time, with example items.
+- **Fully filled in:** sample dates, lists, training, goals and stand-in photos.
+- **Her real data:** back to normal.
+
+Preview copies are kept separately, so her data is never touched. The same section controls the Christmas welcome slides (Off / Once / Every open, plus Show it now). `?preview=1` → `?preview=0` hides it again.
