@@ -24,7 +24,7 @@
     }
   } catch (e) { /* ignore */ }
   let previewOn = ls.get(PREVIEW_KEY) === '1';
-  const APP_VERSION = 'Version 4';
+  const APP_VERSION = 'Version 5';
   let mode = previewOn ? ls.get(MODE_KEY) || 'real' : 'real';
   if (!['real', 'first', 'full'].includes(mode)) mode = 'real';
   const storeKey = mode === 'real' ? KEY : KEY + '-' + mode;
@@ -45,7 +45,7 @@
   };
 
   function emptyData() {
-    return { version: 1, name: '', startedAt: iso(today()), dates: { classes: '', move: HALLS_DATE, training: '' }, hallsSeeded: true, admin: [], take: [], buy: [], sessions: [], goals: [], lastBackup: null };
+    return { version: 1, name: '', startedAt: iso(today()), dates: { classes: '', move: HALLS_DATE, training: '' }, hallsSeeded: true, admin: [], take: [], buy: [], sessions: [], goals: [], rowLog: [], lastBackup: null };
   }
   function withExamples(d) {
     const t = Date.now();
@@ -64,7 +64,7 @@
         const d = Object.assign(emptyData(), parsed, { hallsSeeded: !!parsed.hallsSeeded });
         d.dates = Object.assign({ classes: '', move: '', training: '' }, d.dates);
         if (!d.hallsSeeded) { if (!d.dates.move) d.dates.move = HALLS_DATE; d.hallsSeeded = true; }
-        ['admin', 'take', 'buy', 'sessions', 'goals'].forEach((k) => { if (!Array.isArray(d[k])) d[k] = []; });
+        ['admin', 'take', 'buy', 'sessions', 'goals', 'rowLog'].forEach((k) => { if (!Array.isArray(d[k])) d[k] = []; });
         return d;
       }
     } catch (e) { /* start fresh */ }
@@ -103,13 +103,18 @@
       ['Large suitcase', true, { note: 'For the flight out' }], ['US phone plan', true], ['Bedding (twin XL)', false, { note: 'Buy when I land' }],
       ['Desk lamp', false, { note: 'Buy when I land' }], ['Waterproof watch', false], ['Shower caddy', false], ['Winter boots', false]
     ]);
-    const week = [['Erg 3 × 20 min steady', 'Rate 20'], ['Weights: legs and core', '45 min'], ['Erg 8 × 500m', '2 min rest'], ['Run 40 min easy', 'Zone 2'], ['Weights: upper body', '45 min'], ['Erg 2 × 6k', 'Rate 24'], ['Rest day', '']];
+    const week = [['Erg 3 × 20 min steady', 'Rate 20', 15400], ['Weights: legs and core', '45 min'], ['Erg 8 × 500m', '2 min rest'], ['Run 40 min easy', 'Zone 2'], ['Weights: upper body', '45 min'], ['Erg 2 × 6k', 'Rate 24'], ['Rest day', '']];
     const mon = mondayOf(t);
-    for (let w = -2; w <= 2; w++) week.forEach(([title, detail], i) => {
+    for (let w = -2; w <= 2; w++) week.forEach(([title, detail, metres], i) => {
       const day = addDays(mon, w * 7 + i);
-      x.sessions.push({ id: uid(), date: iso(day), title, detail, done: day < t && !(w === -1 && i === 3), created: now + w * 10 + i });
+      x.sessions.push({ id: uid(), date: iso(day), title, detail, metres: metres || null, done: day < t && !(w === -1 && i === 3), created: now + w * 10 + i });
     });
     const res = (list) => list.map(([ago, value]) => ({ id: uid(), date: d(-ago), value }));
+    x.rowLog = [
+      { id: uid(), date: d(-40), metres: 210000, note: 'November training' },
+      { id: uid(), date: d(-12), metres: 140000, note: 'Water outings' },
+      { id: uid(), date: d(-3), metres: 16000, note: 'Long row on the Thames' }
+    ];
     x.goals = [
       { id: uid(), name: '2k erg', kind: 'time', better: 'lower', unit: '', start: 451, target: 435, created: d(-75), results: res([[70, 451], [45, 447.2], [20, 444.8], [5, 442.1]]) },
       { id: uid(), name: 'Back squat (1 rep max)', kind: 'number', better: 'higher', unit: 'kg', start: 70, target: 80, created: d(-75), results: res([[60, 70], [30, 72.5], [6, 75]]) },
@@ -223,11 +228,11 @@
   let packTab = 'take';
   function route() {
     const h = location.hash.replace(/^#\/?/, '');
-    return ['admin', 'packing', 'training', 'goals', 'photos'].includes(h) ? h : 'home';
+    return ['admin', 'packing', 'training', 'goals', 'photos', 'row'].includes(h) ? h : 'home';
   }
   function render() {
     const r = route();
-    const html = { home: renderHome, admin: renderAdmin, packing: renderPacking, training: renderTraining, goals: renderGoals, photos: renderPhotos }[r]();
+    const html = { home: renderHome, admin: renderAdmin, packing: renderPacking, training: renderTraining, goals: renderGoals, photos: renderPhotos, row: renderRow }[r]();
     app.innerHTML = html;
     document.body.dataset.page = r;
     const add = $('#addbar');
@@ -247,9 +252,10 @@
       '<button class="icon-btn" type="button" data-action="settings" aria-label="Settings and backup">' + GEAR + '</button></header>' +
       heroCard() +
       '<div class="grid2">' + miniCard('move') + miniCard('training') + '</div>' +
+      nycNow() +
       adminPreview() +
       '<div class="grid2">' + listTile('take', BAG, 'To take', 'packed') + listTile('buy', SHOP, 'To buy', 'bought') + '</div>' +
-      trainingPreview() + goalsPreview() + photosPreview() +
+      trainingPreview() + rowPreview() + goalsPreview() + photosPreview() +
       '<div class="foot"><p>' + backupText() + '</p><button class="btn small" type="button" data-action="backup">Back up</button></div>';
   }
 
@@ -453,6 +459,8 @@
       '<div class="field"><label for="sf-date">Date</label><input id="sf-date" name="date" type="date" required value="' + esc(s.date) + '"></div>' +
       '<div class="field"><label for="sf-title">Session</label><input id="sf-title" name="title" required placeholder="e.g. Erg 3 × 20 min steady" value="' + esc(s.title) + '"></div>' +
       '<div class="field"><label for="sf-detail">Details (optional)</label><input id="sf-detail" name="detail" placeholder="e.g. rate 20, 2:05/500m" value="' + esc(s.detail) + '"></div>' +
+      '<div class="field"><label for="sf-metres">Metres rowed (optional)</label><input id="sf-metres" name="metres" inputmode="numeric" placeholder="' + (guessMetres(s.title + ' ' + s.detail) ? 'Worked out: ' + guessMetres(s.title + ' ' + s.detail) : 'e.g. 15000') + '" value="' + (s.metres != null ? esc(s.metres) : '') + '"></div>' +
+      '<p class="hint">Counts towards Row to New York once the session is ticked off.</p>' +
       (isNew ? '<div class="field"><label for="sf-repeat">Repeat weekly</label><select id="sf-repeat" name="repeat"><option value="0">Just this once</option>' + [2, 4, 6, 8, 10, 12].map((n) => '<option value="' + (n - 1) + '">For ' + n + ' weeks</option>').join('') + '</select></div>' : '') +
       '<p class="error" id="sf-error" hidden></p>' +
       '<div class="btn-row"><button class="btn" type="button" data-action="close-sheet">Cancel</button><button class="btn primary" type="submit">Save</button></div>' +
@@ -462,7 +470,8 @@
         ev.preventDefault();
         const title = f.title.value.trim(), date = f.date.value;
         if (!title || !/^\d{4}-\d{2}-\d{2}$/.test(date)) { const e = $('#sf-error', root); e.textContent = !title ? 'Add what the session is.' : 'Pick a date.'; e.hidden = false; return; }
-        const rec = { date, title, detail: f.detail.value.trim() };
+        const mt = String(f.metres.value).replace(/[,\s]/g, '');
+        const rec = { date, title, detail: f.detail.value.trim(), metres: /^\d+$/.test(mt) ? Number(mt) : null };
         if (isNew) {
           const reps = Number(f.repeat.value) || 0;
           for (let i = 0; i <= reps; i++) data.sessions.push(Object.assign({ id: uid(), done: false, created: Date.now() + i }, rec, { date: iso(addDays(parseISO(date), i * 7)) }));
@@ -711,6 +720,213 @@
     });
   }
 
+  // ---------- Row to New York ----------
+  // Ticked-off sessions with metres, plus any extra metres she logs, move a boat from Reading to New York.
+  const ROUTE = (window.ATLANTIC && window.ATLANTIC.route) || [[0, 0, 0], [1, 0, 6064]];
+  const ROUTE_KM = ROUTE[ROUTE.length - 1][2];
+  const PLACES = [[0, 'Reading'], [12, 'Henley'], [22, 'Marlow'], [37, 'Windsor'], [75, 'London'], [140, 'the Thames Estuary'], [218, 'Dover'],
+    [421, 'the Isle of Wight'], [710, 'the Lizard in Cornwall'], [990, 'the south of Ireland'], [3030, 'the middle of the Atlantic'],
+    [4310, 'Newfoundland'], [5000, 'Nova Scotia'], [5700, 'Nantucket'], [ROUTE_KM, 'New York']];
+  // Reads metres from a session name: "Erg 8 × 500m" → 4000, "2 × 6k" → 12000. Pace and split mentions don't count.
+  function guessMetres(text) {
+    const t = String(text || '').toLowerCase().replace(/(\d),(\d{3})/g, '$1$2').replace(/\/\s*\d+\s*m\b/g, ' ');
+    if (/\b(run|jog|bike|cycle|swim|weights?|gym|lift|core|yoga)\b/.test(t) && !/\b(erg|row|rowing|water|outing|scull|paddle)\b/.test(t)) return 0;
+    let m = 0;
+    t.replace(/(?:(\d+)\s*[x×]\s*)?(\d+(?:\.\d+)?)\s*(km|k|m)\b(?!\s*(?:pace|split|\/))/g, (all, reps, n, u) => {
+      const one = parseFloat(n) * (u === 'm' ? 1 : 1000);
+      if (u === 'm' && one < 100) return all;
+      m += one * (reps ? Number(reps) : 1);
+      return all;
+    });
+    return Math.round(m);
+  }
+  const sessionMetres = (s) => (s.metres != null && s.metres !== '' ? Number(s.metres) || 0 : guessMetres(s.title + ' ' + (s.detail || '')));
+  function rowTotals() {
+    const entries = data.sessions.filter((s) => s.done).map((s) => ({ date: s.date, m: sessionMetres(s) }))
+      .concat(data.rowLog.map((r) => ({ date: r.date, m: Number(r.metres) || 0 }))).filter((e) => e.m > 0);
+    const metres = entries.reduce((a, e) => a + e.m, 0);
+    const km = metres / 1000, frac = Math.min(1, km / ROUTE_KM);
+    // Pace from the last 4 weeks, to say where she'd be by move-in day.
+    const since = iso(addDays(today(), -28));
+    const recent = entries.filter((e) => e.date >= since && e.date <= iso(today())).reduce((a, e) => a + e.m, 0);
+    return { metres, km, frac, perDay: recent / 28 / 1000 };
+  }
+  const placeAt = (km) => { let p = PLACES[0]; PLACES.forEach((x) => { if (km >= x[0]) p = x; }); return p; };
+  const nextPlace = (km) => PLACES.find((x) => x[0] > km);
+  const UK_KM = 700;
+  function routePoint(route, km) {
+    for (let i = 1; i < route.length; i++) {
+      const a = route[i - 1], b = route[i];
+      if (km <= b[2]) { const f = (km - a[2]) / Math.max(0.001, b[2] - a[2]); return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, i]; }
+    }
+    const l = route[route.length - 1]; return [l[0], l[1], route.length];
+  }
+  const fmtKm = (km) => (km <= 0 ? '0' : km < 10 ? km.toFixed(1) : Math.round(km).toLocaleString('en-GB'));
+  // Two maps: a close-up of the Thames and the Channel while she's in English waters, then the whole Atlantic.
+  function rowMap(km, opts) {
+    opts = opts || {};
+    const close = !opts.atlantic && km < UK_KM && window.UK_MAP;
+    const m = close ? window.UK_MAP : window.ATLANTIC || { h: 157, land: '', route: ROUTE };
+    const route = m.route, h = m.h, p = routePoint(route, Math.min(km, ROUTE_KM));
+    const line = (pts) => pts.map((q, i) => (i ? 'L' : 'M') + q[0] + ' ' + q[1]).join('');
+    const done = route.slice(0, p[2]).concat([[p[0], p[1]]]);
+    const start = route[0], end = route[route.length - 1];
+    const lbl = (x, y, t, anchor) => '<text x="' + x + '" y="' + y + '"' + (anchor ? ' text-anchor="' + anchor + '"' : '') + ' class="row-lbl">' + t + '</text>';
+    const labels = !opts.labels ? '' : close
+      ? lbl(start[0] - 4, start[1] + 12, 'Reading', 'middle') + lbl(258, 30, 'London') + lbl(end[0] + 4, end[1] - 6, '→ New York')
+      : lbl(start[0] - 4, start[1] - 6, 'Reading', 'end') + lbl(end[0] + 5, end[1] + 12, 'New York');
+    return '<svg class="row-map" viewBox="0 0 340 ' + h + '" role="img" aria-label="Map from Reading to New York, ' + fmtKm(km) + ' km rowed">' +
+      '<rect width="340" height="' + h + '" fill="#CFE2EE"/><path d="' + m.land + '" fill="#FBFDFE" stroke="#A9CBE0" stroke-width="0.6" stroke-linejoin="round"/>' +
+      '<path d="' + line(route) + '" fill="none" stroke="#1D4F91" stroke-width="1.3" stroke-dasharray="2 2.5" opacity="0.6"/>' +
+      '<path d="' + line(done) + '" fill="none" stroke="#1D4F91" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>' +
+      '<circle cx="' + start[0] + '" cy="' + start[1] + '" r="2.6" fill="#0F2A4A"/>' + (close ? '' : '<circle cx="' + end[0] + '" cy="' + end[1] + '" r="3" fill="#0F2A4A"/>') + labels +
+      '<g transform="translate(' + p[0].toFixed(1) + ' ' + p[1].toFixed(1) + ')"><circle r="7.5" fill="#fff" stroke="#0F2A4A" stroke-width="1.2"/>' +
+      '<path d="M-4.5 0.8 h9 l-1.6 2.2 h-5.8z" fill="#0F2A4A"/><path d="M-4 -0.6 l8 -2.2" stroke="#1D4F91" stroke-width="1.1" stroke-linecap="round"/></g></svg>';
+  }
+  function rowWhere(km) {
+    if (km >= ROUTE_KM) return 'Made it to New York!';
+    if (km <= 0) return 'Moored in Reading, ready to go';
+    const at = placeAt(km), nx = nextPlace(km);
+    return (at[0] === 0 ? 'Just left Reading' : 'Past ' + at[1]) + (nx ? ' · ' + fmtKm(nx[0] - km) + ' km to ' + nx[1] : '');
+  }
+  function rowPreview() {
+    const r = rowTotals();
+    return '<section class="section"><div class="section-head"><h2 class="title-m">Row to New York</h2><a href="#/row">' + fmtKm(r.km) + ' km</a></div>' +
+      '<a class="card row-card" href="#/row">' + rowMap(r.km) + '<span class="row-where">' + rowWhere(r.km) + '</span></a></section>';
+  }
+  function renderRow() {
+    const r = rowTotals(), mv = cd('move');
+    let pace = '';
+    if (r.km >= ROUTE_KM) pace = 'You rowed the whole way. Brilliant.';
+    else if (r.perDay > 0.05) {
+      const daysLeft = Math.ceil((ROUTE_KM - r.km) / r.perDay);
+      if (mv && mv.days > 0 && daysLeft > mv.days) pace = 'At your pace over the last 4 weeks, you’ll be near ' + placeAt(r.km + r.perDay * mv.days)[1] + ' by move-in day.';
+      else pace = 'At your pace over the last 4 weeks, you’ll reach New York on ' + fullDate(addDays(today(), daysLeft)) + (mv && mv.days > 0 ? ', before move-in day.' : '.');
+    } else pace = 'Tick off sessions with metres in them, or add metres here, and the boat starts moving.';
+    const logs = data.rowLog.slice().sort((a, b) => (a.date < b.date ? 1 : -1));
+    return '<a class="back" href="#/">‹ Home</a><div><h1 class="title-l">Row to New York</h1><p class="sub">From Reading down the Thames and across the Atlantic. About ' + fmtKm(ROUTE_KM) + ' km.</p></div>' +
+      '<div class="card row-card big">' + rowMap(r.km, { labels: true }) + '</div>' +
+      '<div class="grid2"><div class="card mini"><span class="lbl">Rowed</span><span class="val">' + fmtKm(r.km) + '<small>km</small></span><span class="when">' + (Math.round(r.frac * 1000) / 10) + '% of the way</span></div>' +
+      '<div class="card mini"><span class="lbl">To go</span><span class="val">' + fmtKm(Math.max(0, ROUTE_KM - r.km)) + '<small>km</small></span><span class="when">to New York</span></div></div>' +
+      '<div class="card pad"><p style="font-weight:600">' + rowWhere(r.km) + '</p><p class="hint" style="margin-top:6px">' + pace + '</p></div>' +
+      '<button class="btn primary" type="button" data-action="add-metres">+ Add metres</button>' +
+      '<p class="hint">Ticked-off training sessions count by themselves when they have metres, like “Erg 8 × 500m” or “2 × 6k”. Add the metres to a session to count timed pieces. Add metres here for anything else.</p>' +
+      (logs.length ? '<section class="section"><div class="section-head"><h2 class="title-m">Extra metres</h2></div><div class="card list">' + logs.map((x) =>
+        '<div class="item"><div class="item-body"><span class="t">' + Number(x.metres).toLocaleString('en-GB') + ' m</span><span class="m">' + fullDate(parseISO(x.date)) + (x.note ? ' · ' + esc(x.note) : '') + '</span></div>' +
+        '<button class="link-btn" type="button" data-action="delete-metres" data-id="' + x.id + '">Delete</button></div>').join('') + '</div></section>' : '');
+  }
+  function metresForm() {
+    openSheet('<form id="metres-form" novalidate><h2>Add metres</h2>' +
+      '<div class="field"><label for="mf-m">Metres</label><input id="mf-m" name="metres" inputmode="numeric" placeholder="e.g. 12000"></div>' +
+      '<div class="field"><label for="mf-date">Date</label><input id="mf-date" name="date" type="date" value="' + iso(today()) + '"></div>' +
+      '<div class="field"><label for="mf-note">Note (optional)</label><input id="mf-note" name="note" placeholder="e.g. Water outing, or metres from last month"></div>' +
+      '<p class="error" id="mf-error" hidden></p>' +
+      '<div class="btn-row"><button class="btn" type="button" data-action="close-sheet">Cancel</button><button class="btn primary" type="submit">Add</button></div></form>', (root) => {
+      const f = $('#metres-form', root);
+      setTimeout(() => f.metres.focus(), 50);
+      f.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const m = Math.round(Number(String(f.metres.value).replace(/[,\s]/g, '').replace(/k$/i, '000')));
+        if (!(m > 0) || m > 2000000) { const e = $('#mf-error', root); e.textContent = 'Type the metres as a number, like 12000.'; e.hidden = false; return; }
+        const before = rowTotals().km;
+        data.rowLog.push({ id: uid(), date: /^\d{4}-\d{2}-\d{2}$/.test(f.date.value) ? f.date.value : iso(today()), metres: m, note: f.note.value.trim() });
+        save(); closeSheet(); render(); rowToast(before);
+      });
+    });
+  }
+  // Says when the boat passes a place.
+  function rowToast(beforeKm) {
+    const r = rowTotals(), a = placeAt(beforeKm), b = placeAt(r.km);
+    if (b[0] > a[0]) toast(b[0] >= ROUTE_KM ? 'You’ve rowed to New York!' : 'Your boat just passed ' + b[1] + '!');
+    else toast('+' + fmtKm(r.km - beforeKm) + ' km towards New York');
+  }
+
+  // ---------- New York right now ----------
+  const NY = { name: 'New York', tz: 'America/New_York', lat: 40.7128, lon: -74.006 };
+  const HOME = { name: 'Reading', tz: 'Europe/London', lat: 51.4543, lon: -0.9781 };
+  const WEATHER_KEY = KEY + '-weather', WEATHER_OFF_KEY = KEY + '-weather-off';
+  const weatherOn = () => ls.get(WEATHER_OFF_KEY) !== '1';
+  const clockText = (tz) => { try { return new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit' }).format(new Date()); } catch (e) { return '--:--'; } };
+  const dayText = (tz) => { try { return new Intl.DateTimeFormat('en-GB', { timeZone: tz, weekday: 'short' }).format(new Date()); } catch (e) { return ''; } };
+  function tzOffset(tz) {
+    try {
+      const parts = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }).formatToParts(new Date());
+      const g = (t) => Number(parts.find((p) => p.type === t).value);
+      return (Date.UTC(g('year'), g('month') - 1, g('day'), g('hour'), g('minute')) - Math.floor(Date.now() / 60000) * 60000) / 3600000;
+    } catch (e) { return 0; }
+  }
+  function behindText() {
+    const h = Math.round(tzOffset(HOME.tz) - tzOffset(NY.tz));
+    return h > 0 ? 'New York is ' + plural(h, 'hour') + ' behind' : 'Same time';
+  }
+  // WMO weather codes, as Open-Meteo returns them.
+  function weatherWord(code, isDay) {
+    const c = Number(code);
+    if (c === 0) return [isDay ? '☀️' : '🌙', 'Clear'];
+    if (c <= 2) return [isDay ? '🌤️' : '☁️', 'Partly cloudy'];
+    if (c === 3) return ['☁️', 'Cloudy'];
+    if (c === 45 || c === 48) return ['🌫️', 'Foggy'];
+    if (c >= 51 && c <= 57) return ['🌦️', 'Drizzle'];
+    if ((c >= 61 && c <= 67) || (c >= 80 && c <= 82)) return ['🌧️', 'Rain'];
+    if ((c >= 71 && c <= 77) || c === 85 || c === 86) return ['🌨️', 'Snow'];
+    if (c >= 95) return ['⛈️', 'Thunder'];
+    return ['', ''];
+  }
+  let weatherBusy = false;
+  function readWeather() { try { return JSON.parse(ls.get(WEATHER_KEY) || 'null'); } catch (e) { return null; } }
+  // Asks Open-Meteo for the weather in the two cities. Only the two cities' map positions are sent, nothing of hers.
+  function refreshWeather(force) {
+    if (!weatherOn() || weatherBusy || !navigator.onLine) return;
+    const w = readWeather();
+    if (!force && w && Date.now() - w.at < 20 * 60000) return;
+    weatherBusy = true;
+    fetch('https://api.open-meteo.com/v1/forecast?latitude=' + NY.lat + ',' + HOME.lat + '&longitude=' + NY.lon + ',' + HOME.lon + '&current=temperature_2m,weather_code,is_day&timezone=auto')
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error('weather'))))
+      .then((j) => {
+        const pick = (x) => ({ t: x.current.temperature_2m, code: x.current.weather_code, day: x.current.is_day });
+        ls.set(WEATHER_KEY, JSON.stringify({ at: Date.now(), ny: pick(j[0]), home: pick(j[1]) }));
+        if (route() === 'home') render();
+      })
+      .catch(() => { /* keep the last weather we had */ })
+      .finally(() => { weatherBusy = false; });
+  }
+  function cityCell(c, wx, showF) {
+    const [ico, word] = wx ? weatherWord(wx.code, wx.day) : ['', ''];
+    return '<div class="city"><span class="lbl">' + c.name + '</span><span class="clock" data-tz="' + c.tz + '">' + clockText(c.tz) + '</span>' +
+      '<span class="wx">' + (wx ? ico + ' ' + Math.round(wx.t) + '°C' + (showF ? ' · ' + Math.round(wx.t * 9 / 5 + 32) + '°F' : '') + ' <span class="muted">' + word + '</span>' : '<span class="muted">' + dayText(c.tz) + '</span>') + '</span></div>';
+  }
+  function nycNow() {
+    const w = weatherOn() ? readWeather() : null, fresh = w && Date.now() - w.at < 6 * 3600000;
+    return '<section class="section"><div class="section-head"><h2 class="title-m">New York right now</h2></div>' +
+      '<div class="card nyc-now">' + cityCell(NY, fresh ? w.ny : null, true) + cityCell(HOME, fresh ? w.home : null, false) +
+      '<p class="nyc-foot">' + behindText() + (fresh ? ' · Weather: Open-Meteo' : '') + '</p></div>' + factCard() + '</section>';
+  }
+  // Keeps the clocks ticking without redrawing the page.
+  setInterval(() => document.querySelectorAll('.clock[data-tz]').forEach((el) => { el.textContent = clockText(el.dataset.tz); }), 15000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && route() === 'home') { render(); refreshWeather(); } });
+
+  // ---------- Daily New York or Columbia fact ----------
+  const FACT_KINDS = { columbia: 'Columbia', nyc: 'New York', words: 'Speaking American' };
+  function factCard() {
+    const list = window.FACTS || [];
+    if (!list.length) return '';
+    // A new fact each day, starting from the first one on Christmas Day 2026.
+    const n = daysBetween(new Date(2026, 11, 25), today());
+    const [kind, text] = list[((n % list.length) + list.length) % list.length];
+    return '<div class="card fact"><p class="eyebrow">Today’s fact · ' + FACT_KINDS[kind] + '</p><p>' + esc(text) + '</p></div>';
+  }
+
+  // A clock face showing the time now in a city, for the welcome slides.
+  function clockFace(c) {
+    const [h, m] = clockText(c.tz).split(':').map(Number);
+    const hand = (deg, len, w, col) => '<line x1="50" y1="50" x2="' + (50 + len * Math.sin(deg * Math.PI / 180)).toFixed(1) + '" y2="' + (50 - len * Math.cos(deg * Math.PI / 180)).toFixed(1) + '" stroke="' + col + '" stroke-width="' + w + '" stroke-linecap="round"/>';
+    let ticks = '';
+    for (let i = 0; i < 12; i++) ticks += '<line x1="50" y1="9" x2="50" y2="' + (i % 3 ? 13 : 16) + '" stroke="#0F2A4A" stroke-width="' + (i % 3 ? 1.5 : 2.5) + '" transform="rotate(' + i * 30 + ' 50 50)"/>';
+    return '<figure><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46" fill="#EAF2FA" stroke="#B9D9EB" stroke-width="4"/>' + ticks +
+      hand(((h % 12) + m / 60) * 30, 24, 4.5, '#0F2A4A') + hand(m * 6, 34, 3, '#1D4F91') + '<circle cx="50" cy="50" r="3.5" fill="#E0323E"/></svg>' +
+      '<figcaption>' + c.name + '<b>' + clockText(c.tz) + '</b></figcaption></figure>';
+  }
+
   // ---------- Photos ----------
   function renderPhotos() {
     const ps = photos.slice().reverse();
@@ -806,6 +1022,9 @@
       '<div class="btn-row"><button class="btn" type="button" data-action="backup">Back up</button><button class="btn" type="button" data-action="restore">Restore or import</button></div>' +
       '<button class="btn" type="button" data-action="share-photos"' + (photos.length ? '' : ' disabled') + '>Share photos only</button>' +
       '<p class="hint">“Restore or import” also takes a photos file someone has shared with you, and adds them to the gallery.</p>' +
+      '<p class="flabel" style="margin-top:6px">Weather</p>' +
+      '<div class="chips"><button class="chip' + (weatherOn() ? ' on' : '') + '" type="button" data-action="weather-toggle" aria-pressed="' + weatherOn() + '">' + (weatherOn() ? 'Weather on' : 'Weather off') + '</button></div>' +
+      '<p class="hint">Shows the weather in New York and Reading from Open-Meteo, a free weather service. Only those two cities are looked up. Nothing of yours is sent.</p>' +
       (previewOn ? '<p class="flabel" style="margin-top:6px">Preview (only shows on this phone)</p>' +
         '<p class="hint">See the app as she will on first open, or fully filled in with sample data. Her real data is kept separately and not touched.</p>' +
         '<div class="chips">' + ['real', 'first', 'full'].map((m) => '<button class="chip' + (mode === m ? ' on' : '') + '" type="button" data-action="mode-' + m + '" aria-pressed="' + (mode === m) + '">' + MODE_NAMES[m] + '</button>').join('') + '</div>' +
@@ -851,12 +1070,6 @@
       '<text x="150" y="44" text-anchor="middle" font-family="Inter, sans-serif" font-weight="700" font-size="12" letter-spacing="2" fill="#fff">DAYS TO GO</text>' +
       '<text x="150" y="122" text-anchor="middle" font-family="DM Serif Display, Georgia, serif" font-size="64" fill="#0F2A4A">' + '{{days}}' + '</text>' +
       '<path d="M236 60l3 8 8 3-8 3-3 8-3-8-8-3 8-3z M58 104l2 6 6 2-6 2-2 6-2-6-6-2 6-2z" fill="' + GOLD + '"/></svg>',
-    lists: '<svg viewBox="0 0 300 170" aria-hidden="true">' +
-      '<rect x="44" y="18" width="120" height="140" rx="14" fill="#EAF2FA"/>' +
-      [44, 78, 112].map((y, i) => '<rect x="60" y="' + y + '" width="18" height="18" rx="5" fill="' + (i < 2 ? '#1D4F91' : '#fff') + '" stroke="#1D4F91" stroke-width="2"/>' + (i < 2 ? '<path d="M64 ' + (y + 9) + 'l4 4 7-8" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>' : '') + '<rect x="88" y="' + (y + 5) + '" width="' + [56, 44, 60][i] + '" height="8" rx="4" fill="' + SKY + '"/>').join('') +
-      '<rect x="176" y="62" width="86" height="96" rx="12" fill="' + SKY + '"/><rect x="204" y="46" width="30" height="20" rx="6" fill="none" stroke="' + SKY + '" stroke-width="6"/>' +
-      '<rect x="176" y="96" width="86" height="8" fill="#9CC7DF"/><circle cx="192" cy="160" r="5" fill="' + DEEP + '"/><circle cx="246" cy="160" r="5" fill="' + DEEP + '"/>' +
-      '<path d="M219 62 v96" stroke="' + RED + '" stroke-width="6"/></svg>',
     safe: '<svg viewBox="0 0 300 170" aria-hidden="true">' +
       '<rect x="108" y="14" width="84" height="150" rx="16" fill="#12233A" stroke="#2A4566" stroke-width="2"/>' +
       '<rect x="136" y="22" width="28" height="5" rx="2.5" fill="#2A4566"/>' +
@@ -871,8 +1084,9 @@
       { photo: 'nyc2a', kicker: 'A present for you', title: 'Merry Christmas' + nm, body: 'Here’s your own countdown to Columbia. Everything for the big move, in one place. Have a quick look round.' },
       { art: 'countdown', kicker: 'Countdowns', title: 'Every day closer', body: 'Days to go until you move into halls, classes start and your first training. Add the dates still to come as you find them out.' },
       { photo: 'row1', kicker: 'Arrive ready', title: 'Summer training', body: 'Plan your weeks, tick off sessions, and set goals for move-in day to see if you’re on track.' },
+      { art: 'row', kicker: 'Every metre counts', title: 'Row to New York', body: 'Your training moves a little boat from Reading, down the Thames and across the Atlantic. How far can you get before move-in day?' },
       { art: 'safe', kicker: 'All yours', title: 'Kept on your phone', body: 'Your lists and photos stay on this phone, nowhere else. Tap Back up now and then to keep a copy safe.' },
-      { art: 'lists', kicker: 'Last thing', title: 'Get organised', body: 'Tick off the admin, and keep track of what to take and what to buy. Then all that’s left is New York.' }
+      { art: 'nyc', kicker: 'Every day', title: 'A bit of New York', body: 'The time and weather in New York next to home, and something new about New York or Columbia each day. Then all that’s left is getting there.' }
     ];
   }
 
@@ -898,6 +1112,8 @@
       '<div class="wl-track">' + slides.map((s, i) =>
         '<section class="wl-slide" aria-roledescription="slide" aria-label="' + (i + 1) + ' of ' + slides.length + '">' +
         (s.photo ? '<div class="wl-photo' + (s.photo.startsWith('row') ? ' wide' : '') + '"><img src="photos/' + s.photo + '.jpg" alt=""></div>'
+          : s.art === 'row' ? '<div class="wl-art wl-map">' + rowMap(rowTotals().km, { atlantic: true, labels: true }) + '</div>'
+          : s.art === 'nyc' ? '<div class="wl-art wl-clocks">' + clockFace(NY) + clockFace(HOME) + '</div>'
           : '<div class="wl-art">' + WL_ART[s.art].replace('{{days}}', c && c.days > 0 ? c.days : 'TBC') + '</div>') +
         '<div class="wl-text"><p class="wl-kicker">' + s.kicker + '</p><h2>' + s.title + '</h2><p>' + s.body + '</p></div></section>').join('') + '</div>' +
       '<div class="wl-foot"><div class="wl-dots">' + slides.map((_, i) => '<button type="button" class="wl-dot" data-wl="go" data-i="' + i + '" aria-label="Slide ' + (i + 1) + '"></button>').join('') + '</div>' +
@@ -1029,7 +1245,20 @@
       case 'week-prev': weekOffset -= 1; render(); break;
       case 'week-next': weekOffset += 1; render(); break;
       case 'week-now': weekOffset = 0; render(); break;
-      case 'toggle-session': { const s = data.sessions.find((x) => x.id === id); if (s) { s.done = !s.done; save(); render(); if (s.done) toast('Nice work'); } break; }
+      case 'toggle-session': {
+        const s = data.sessions.find((x) => x.id === id);
+        if (s) {
+          const before = rowTotals().km;
+          s.done = !s.done; save(); render();
+          if (s.done) { if (sessionMetres(s) > 0) rowToast(before); else toast('Nice work'); }
+        }
+        break;
+      }
+      case 'add-metres': metresForm(); break;
+      case 'delete-metres':
+        if (confirm('Delete these metres?')) { data.rowLog = data.rowLog.filter((x) => x.id !== id); save(); render(); toast('Deleted'); }
+        break;
+      case 'weather-toggle': ls.set(WEATHER_OFF_KEY, weatherOn() ? '1' : null); if (weatherOn()) refreshWeather(true); settingsSheet(); render(); break;
       case 'add-session': sessionForm(null, id); break;
       case 'edit-session': { const s = data.sessions.find((x) => x.id === id); if (s) sessionForm(s); break; }
       case 'delete-session':
@@ -1104,6 +1333,7 @@
   } catch (e) { /* ignore */ }
   save();
   render();
+  refreshWeather();
   refreshPhotos().then(async () => {
     // Adds the built-in photos once. If she deletes one later it stays deleted.
     if (!data.builtInPhotosAdded) {
