@@ -3,12 +3,14 @@
 A home-screen web app for iPhone: countdowns to the first day of classes, the move to New York and first training, plus an admin to-do list, packing lists, a summer training plan, fitness goals and a photo gallery.
 
 - Plain HTML, CSS and JavaScript. No build step.
-- Everything she enters is saved on her phone only (browser storage; photos in IndexedDB). Nothing is sent anywhere.
+- Everything she enters is saved on her phone only (browser storage; photos in IndexedDB). None of it is sent anywhere. The only outside call is the weather: the app asks [Open-Meteo](https://open-meteo.com) for the weather in New York and Reading (just those two map positions). It can be turned off in Settings.
 - Back up / Restore in Settings makes or reads a `.json` file that includes photos.
 - Works offline once opened (service worker). **Bump `VERSION` in `sw.js` whenever any file changes**, so phones pick up the update.
 - Her name is not in the code. Send her the link with `?name=…` on the end (or type it in Settings). The manifest has no start_url on purpose, so the home screen icon keeps that address.
 - Photos can be shared as a file: Settings → Share photos only on one phone, then Restore or import on hers.
 - Ten photos come built in (the `photos` folder). They are added to the gallery once on first open, and two of them appear in the welcome slides. If she deletes one it stays deleted. Remove a file from `photos/`, `BUILT_IN_PHOTOS` in app.js and `sw.js` to take it out of the app.
+- **Row to New York:** ticked-off sessions with metres (typed in, or read from names like "8 × 500m" or "2 × 6k") plus extra metres she logs move a boat along a route from Reading, down the Thames and across the Atlantic (about 6,060 km). Map data in `atlantic.js`, coastlines from Natural Earth (public domain).
+- **New York right now:** clocks and weather for New York and Reading, and one fact a day from `facts.js` (New York, Columbia, and British vs American words), starting from the first one on Christmas Day.
 
 ## Hosting
 GitHub Pages: Settings → Pages → Deploy from a branch → `main`, folder `/ (root)`.
