@@ -3,7 +3,7 @@
 A home-screen web app for iPhone: countdowns to the first day of classes, the move to New York and first training, plus an admin to-do list, packing lists, a summer training plan, fitness goals and a photo gallery.
 
 - Plain HTML, CSS and JavaScript. No build step.
-- Everything she enters is saved on her phone only (browser storage; photos in IndexedDB). None of it is sent anywhere. The only outside call is the weather: the app asks [Open-Meteo](https://open-meteo.com) for the weather in New York and Reading (just those two map positions). It can be turned off in Settings.
+- Everything she enters is saved on her phone only (browser storage; photos in IndexedDB). None of it is sent anywhere. Outside calls: for the weather, the app asks [Open-Meteo](https://open-meteo.com) for the weather in New York and Reading (just those two map positions). It can be turned off in Settings.
 - Back up / Restore in Settings makes or reads a `.json` file that includes photos.
 - Works offline once opened (service worker). **Bump `VERSION` in `sw.js` whenever any file changes**, so phones pick up the update.
 - Her name is not in the code. Send her the link with `?name=…` on the end (or type it in Settings). The manifest has no start_url on purpose, so the home screen icon keeps that address.
@@ -13,7 +13,7 @@ A home-screen web app for iPhone: countdowns to the first day of classes, the mo
 - **Home screen:** a drawn New York skyline at the top (`images/nyc-dusk.svg`, our own drawing) with one line for the nearest date; tapping it opens all the countdowns.
 - **New York right now:** clocks and weather for New York and Reading.
 - **Daily New York quiz:** one question a day from `quiz.js`, the same order for everyone, starting with question 1 on Christmas Day. A fun fact shows after answering, and the streak counts days answered, right or wrong.
-- **New York bucket list:** 24 starter ideas (Eat, See, Do, Run & row) that she can edit, delete or add to, a daily "picked for you" card, and an optional photo when she ticks one off (it also goes in the gallery).
+- **New York bucket list:** starts empty. "Get suggestions" offers ideas from a built-in list (with map positions) to add or turn down. She can add her own, tick them off with a photo, and pin them on a **New York map** (Leaflet in `lib/leaflet`, BSD licence; map tiles from CARTO, built on OpenStreetMap). The map is the second outside call: it only fetches map squares of New York.
 
 ## Hosting
 GitHub Pages: Settings → Pages → Deploy from a branch → `main`, folder `/ (root)`.
