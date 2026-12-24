@@ -1,5 +1,5 @@
 // Keeps the app working offline. Bump VERSION whenever any file changes.
-const VERSION = 'columbia-v8';
+const VERSION = 'columbia-v9';
 const FILES = [
   './', 'index.html', 'styles.css', 'app.js', 'atlantic.js', 'quiz.js', 'images/nyc-dusk.svg', 'lib/leaflet/leaflet.js', 'lib/leaflet/leaflet.css', 'manifest.webmanifest',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',

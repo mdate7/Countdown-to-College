@@ -370,3 +370,7 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 .pin-cu { background: var(--navy); color: #B9D9EB; border-radius: 50%; border: 2.5px solid #B9D9EB; font-size: 16px; display: flex; align-items: center; justify-content: center; box-shadow: 0 1px 5px rgba(0, 0, 0, 0.4); }
 .leaflet-popup-content { font-family: var(--sans); font-size: 14px; }
 .leaflet-popup-content .link-btn { min-height: 28px; margin-top: 4px; }
+.sheet-body > .btn + .btn { margin-top: 0; }
+.sheet-body > .link-btn { align-self: center; }
+.map-wrap { position: relative; }
+.map-offline { position: absolute; left: 12px; right: 12px; bottom: 28px; z-index: 500; background: rgba(15, 42, 74, 0.9); color: #fff; border-radius: 12px; padding: 10px 12px; font-size: 13px; text-align: center; }
