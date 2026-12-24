@@ -24,7 +24,7 @@
     }
   } catch (e) { /* ignore */ }
   let previewOn = ls.get(PREVIEW_KEY) === '1';
-  const APP_VERSION = 'Version 6';
+  const APP_VERSION = 'Version 7';
   let mode = previewOn ? ls.get(MODE_KEY) || 'real' : 'real';
   if (!['real', 'first', 'full'].includes(mode)) mode = 'real';
   const storeKey = mode === 'real' ? KEY : KEY + '-' + mode;
@@ -45,11 +45,10 @@
   };
 
   function emptyData() {
-    return { version: 1, name: '', startedAt: iso(today()), dates: { classes: '', move: HALLS_DATE, training: '' }, hallsSeeded: true, admin: [], take: [], buy: [], sessions: [], goals: [], rowLog: [], quiz: {}, bucket: [], lastBackup: null };
+    return { version: 1, name: '', startedAt: iso(today()), dates: { classes: '', move: HALLS_DATE, training: '' }, hallsSeeded: true, admin: [], take: [], buy: [], sessions: [], goals: [], rowLog: [], quiz: {}, bucket: [], bucketNo: [], bucketV2: true, adminV2: true, lastBackup: null };
   }
   function withExamples(d) {
     const t = Date.now();
-    d.admin = EXAMPLES.admin.map(([text, due], i) => ({ id: uid(), text, due, done: false, example: true, created: t + i }));
     d.take = EXAMPLES.take.map((text, i) => ({ id: uid(), text, done: false, example: true, created: t + i }));
     d.buy = EXAMPLES.buy.map((text, i) => ({ id: uid(), text, done: false, example: true, created: t + i }));
     return d;
@@ -61,20 +60,31 @@
       const raw = localStorage.getItem(storeKey);
       if (raw) {
         const parsed = JSON.parse(raw);
-        const d = Object.assign(emptyData(), parsed, { hallsSeeded: !!parsed.hallsSeeded });
+        const d = Object.assign(emptyData(), parsed, { hallsSeeded: !!parsed.hallsSeeded, bucketV2: !!parsed.bucketV2, adminV2: !!parsed.adminV2 });
         d.dates = Object.assign({ classes: '', move: '', training: '' }, d.dates);
         if (!d.hallsSeeded) { if (!d.dates.move) d.dates.move = HALLS_DATE; d.hallsSeeded = true; }
         ['admin', 'take', 'buy', 'sessions', 'goals', 'rowLog', 'bucket'].forEach((k) => { if (!Array.isArray(d[k])) d[k] = []; });
         if (!d.quiz || typeof d.quiz !== 'object' || Array.isArray(d.quiz)) d.quiz = {};
-        if (!d.bucketSeeded) seedBucket(d);
+        if (!Array.isArray(d.bucketNo)) d.bucketNo = [];
+        migrateLists(d);
         return d;
       }
     } catch (e) { /* start fresh */ }
     const fresh = mode === 'full' ? sampleFull() : withExamples(emptyData());
-    if (!fresh.bucketSeeded) seedBucket(fresh);
     // Preview copies borrow her name from the real data so they look like hers.
     if (mode !== 'real') { try { fresh.name = (JSON.parse(localStorage.getItem(KEY) || '{}').name) || ''; } catch (e) { /* ignore */ } }
     return fresh;
+  }
+
+  // 24 Dec: the bucket list now starts empty (suggestions instead) and admin has no examples.
+  // Phones that already have the old starter items lose the untouched ones.
+  const OLD_BUCKET = ['Bagel at Absolute Bagels', 'A slice at Joe’s Pizza', 'Cheesecake at Junior’s', 'Pastrami at Katz’s Delicatessen', 'Soul food at Sylvia’s in Harlem', 'A hot pretzel from a street cart',
+    'Statue of Liberty and Ellis Island', 'Top of the Rock at sunset', 'The Met', 'The whispering gallery at Grand Central', 'Times Square at night', 'The Staten Island Ferry',
+    'Walk across the Brooklyn Bridge', 'See a Broadway show', 'Ice skating at Rockefeller Center', 'Walk the High Line', 'A Yankees game in the Bronx', 'The Thanksgiving Day Parade',
+    'Run the Central Park loop', 'Run around the Reservoir in Central Park', 'Run the Hudson River Greenway', 'Run across the Brooklyn Bridge at sunrise', 'Cheer on the NYC Marathon', 'First outing on the Harlem River'];
+  function migrateLists(d) {
+    if (!d.bucketV2) { d.bucket = d.bucket.filter((b) => b.done || b.photoId || !OLD_BUCKET.includes(b.text)); d.bucketV2 = true; }
+    if (!d.adminV2) { d.admin = d.admin.filter((x) => !x.example); d.adminV2 = true; }
   }
 
   // ---------- Sample data for the "Fully filled in" preview ----------
@@ -115,8 +125,8 @@
     const res = (list) => list.map(([ago, value]) => ({ id: uid(), date: d(-ago), value }));
     x.quiz = {};
     for (let i = 1; i <= 5; i++) { const day = addDays(t, -i), qz = quizFor(day); if (qz) x.quiz[iso(day)] = { q: qz.i, pick: i === 3 ? (qz.q[2] + 1) % 3 : qz.q[2] }; }
-    seedBucket(x);
-    [0, 6, 12].forEach((k, i) => { x.bucket[k].done = true; x.bucket[k].doneAt = d(-(i + 2) * 5); });
+    x.bucket = SUGGESTIONS.slice(0, 14).map((sg, i) => ({ id: uid(), cat: sg[0], text: sg[1], note: sg[2], lat: sg[3], lng: sg[4], sug: sg[1], done: i < 3, doneAt: i < 3 ? d(-(i + 2) * 5) : null, created: now + i }));
+    x.bucketNo = [SUGGESTIONS[14][1]];
     x.rowLog = [
       { id: uid(), date: d(-40), metres: 210000, note: 'November training' },
       { id: uid(), date: d(-12), metres: 140000, note: 'Water outings' },
@@ -235,13 +245,15 @@
   let packTab = 'take';
   function route() {
     const h = location.hash.replace(/^#\/?/, '');
-    return ['admin', 'packing', 'training', 'goals', 'photos', 'row', 'bucket'].includes(h) ? h : 'home';
+    return ['admin', 'packing', 'training', 'goals', 'photos', 'row', 'bucket', 'map'].includes(h) ? h : 'home';
   }
   function render() {
     const r = route();
-    const html = { home: renderHome, admin: renderAdmin, packing: renderPacking, training: renderTraining, goals: renderGoals, photos: renderPhotos, row: renderRow, bucket: renderBucket }[r]();
+    const html = { home: renderHome, admin: renderAdmin, packing: renderPacking, training: renderTraining, goals: renderGoals, photos: renderPhotos, row: renderRow, bucket: renderBucket, map: renderMap }[r]();
+    if (nyMap && r !== 'map') { nyMap.remove(); nyMap = null; }
     app.innerHTML = html;
     document.body.dataset.page = r;
+    if (r === 'map') initMap();
     const add = $('#addbar');
     add.hidden = !(r === 'admin' || r === 'packing' || r === 'bucket');
     if (!add.hidden) {
@@ -964,32 +976,63 @@
   }
 
   // ---------- New York bucket list ----------
+  // Starts empty. "Get suggestions" offers ideas one by one: she adds the ones she likes and says no to the rest.
+  // Every item can have a pin on the New York map (lat/lng).
   const BUCKET_CATS = [['eat', 'Eat'], ['see', 'See'], ['do', 'Do'], ['run', 'Run & row']];
-  const BUCKET_START = [
-    ['eat', 'Bagel at Absolute Bagels', 'Broadway near 108th, close to campus'], ['eat', 'A slice at Joe’s Pizza', ''], ['eat', 'Cheesecake at Junior’s', 'Brooklyn'],
-    ['eat', 'Pastrami at Katz’s Delicatessen', 'Lower East Side. Hang on to your ticket'], ['eat', 'Soul food at Sylvia’s in Harlem', ''], ['eat', 'A hot pretzel from a street cart', ''],
-    ['see', 'Statue of Liberty and Ellis Island', ''], ['see', 'Top of the Rock at sunset', ''], ['see', 'The Met', ''],
-    ['see', 'The whispering gallery at Grand Central', 'Outside the Oyster Bar'], ['see', 'Times Square at night', ''], ['see', 'The Staten Island Ferry', 'Free, with a great view'],
-    ['do', 'Walk across the Brooklyn Bridge', ''], ['do', 'See a Broadway show', ''], ['do', 'Ice skating at Rockefeller Center', 'Winter'],
-    ['do', 'Walk the High Line', ''], ['do', 'A Yankees game in the Bronx', ''], ['do', 'The Thanksgiving Day Parade', ''],
-    ['run', 'Run the Central Park loop', 'About 6 miles'], ['run', 'Run around the Reservoir in Central Park', 'About 1.6 miles'], ['run', 'Run the Hudson River Greenway', ''],
-    ['run', 'Run across the Brooklyn Bridge at sunrise', ''], ['run', 'Cheer on the NYC Marathon', 'First Sunday in November'], ['run', 'First outing on the Harlem River', '']
+  const SUGGESTIONS = [
+    ['eat', 'Bagel at Absolute Bagels', 'Broadway near 108th, close to campus', 40.8025, -73.9671],
+    ['see', 'Top of the Rock at sunset', '', 40.7593, -73.9794],
+    ['do', 'Walk across the Brooklyn Bridge', '', 40.7061, -73.9969],
+    ['run', 'Run the Central Park loop', 'About 6 miles', 40.7812, -73.9665],
+    ['eat', 'Pastrami at Katz’s Delicatessen', 'Lower East Side. Hang on to your ticket', 40.7223, -73.9874],
+    ['see', 'Statue of Liberty and Ellis Island', '', 40.6892, -74.0445],
+    ['do', 'See a Broadway show', '', 40.7590, -73.9866],
+    ['run', 'Run around the Reservoir in Central Park', 'About 1.6 miles', 40.7856, -73.9628],
+    ['eat', 'A slice at Joe’s Pizza', 'Carmine Street', 40.7305, -74.0021],
+    ['see', 'The Met', '', 40.7794, -73.9632],
+    ['do', 'Walk the High Line', '', 40.7480, -74.0048],
+    ['run', 'First outing on the Harlem River', '', 40.8735, -73.9145],
+    ['eat', 'Cheesecake at Junior’s', 'Brooklyn', 40.6901, -73.9817],
+    ['see', 'The whispering gallery at Grand Central', 'Outside the Oyster Bar', 40.7527, -73.9772],
+    ['do', 'Ice skating at Rockefeller Center', 'Winter', 40.7587, -73.9787],
+    ['run', 'Run the Hudson River Greenway', '', 40.7870, -73.9850],
+    ['eat', 'Soul food at Sylvia’s in Harlem', '', 40.8086, -73.9446],
+    ['see', 'Times Square at night', '', 40.7580, -73.9855],
+    ['do', 'A Yankees game in the Bronx', '', 40.8296, -73.9262],
+    ['run', 'Cheer on the NYC Marathon', 'First Sunday in November. The finish is in Central Park', 40.7724, -73.9770],
+    ['eat', 'A cookie from Levain Bakery', 'Upper West Side', 40.7799, -73.9802],
+    ['see', 'The Staten Island Ferry', 'Free, with a great view', 40.7013, -74.0130],
+    ['do', 'The Thanksgiving Day Parade', 'It ends at Macy’s in Herald Square', 40.7505, -73.9884],
+    ['run', 'Run along Riverside Park', 'Just west of campus', 40.8010, -73.9720],
+    ['eat', 'Lunch at Chelsea Market', '', 40.7424, -74.0060],
+    ['see', 'The 9/11 Memorial', '', 40.7115, -74.0134],
+    ['do', 'A day at Coney Island', '', 40.5755, -73.9707],
+    ['see', 'The American Museum of Natural History', '', 40.7813, -73.9740],
+    ['do', 'A picnic on Sheep Meadow in Central Park', '', 40.7716, -73.9750],
+    ['eat', 'A burger from the first Shake Shack', 'Madison Square Park', 40.7414, -73.9882],
+    ['see', 'The Flatiron Building', '', 40.7411, -73.9897],
+    ['do', 'The winter village in Bryant Park', 'Winter', 40.7536, -73.9832],
+    ['see', 'The Cathedral of St John the Divine', 'Next door to campus', 40.8038, -73.9619],
+    ['eat', 'A hot pretzel from a street cart', '', null, null]
   ];
-  function seedBucket(d) {
-    const t = Date.now();
-    d.bucket = BUCKET_START.map(([cat, text, note], i) => ({ id: uid(), cat, text, note, done: false, created: t + i }));
-    d.bucketSeeded = true;
-  }
-  let bucketFilter = 'all', pickOffset = 0, bucketPhotoFor = null;
+  const COLUMBIA = [40.8075, -73.9626];
+  let bucketFilter = 'all', pickOffset = 0, bucketPhotoFor = null, sugOffset = 0;
   function bucketPick() {
     const open = data.bucket.filter((x) => !x.done);
     if (!open.length) return null;
     return open[(daysBetween(QUIZ_START, today()) * 7 + pickOffset + open.length * 100) % open.length];
   }
   const catName = (c) => (BUCKET_CATS.find((x) => x[0] === c) || ['', 'Do'])[1];
+  const sugLeft = () => SUGGESTIONS.filter((s) => !data.bucket.some((b) => b.sug === s[1]) && !data.bucketNo.includes(s[1]));
+  function startCard() {
+    return '<div class="pick"><p class="eyebrow">Your New York bucket list</p><p class="pick-t">Places to eat, see and run when you get there</p>' +
+      '<p class="pick-n">Get some ideas to choose from, or add your own.</p>' +
+      '<div class="btn-row"><button class="btn pick-another" type="button" data-action="bucket-suggest">💡 Get suggestions</button><a class="btn pick-done" href="#/bucket">Add my own</a></div></div>';
+  }
   function pickCard() {
+    if (!data.bucket.length) return startCard();
     const p = bucketPick();
-    if (!p) return data.bucket.length ? '<div class="card pad"><p style="font-weight:600">You’ve done the lot. Add some more!</p></div>' : '';
+    if (!p) return '<div class="card pad"><p style="font-weight:600">You’ve done the lot. Add some more!</p></div>';
     return '<div class="pick"><p class="eyebrow">Picked for you · ' + catName(p.cat) + '</p><p class="pick-t">' + esc(p.text) + '</p>' + (p.note ? '<p class="pick-n">' + esc(p.note) + '</p>' : '') +
       '<div class="btn-row"><button class="btn pick-another" type="button" data-action="bucket-another">🎲 Pick another</button><button class="btn pick-done" type="button" data-action="bucket-toggle" data-id="' + p.id + '">I’ve done it</button></div></div>';
   }
@@ -997,6 +1040,7 @@
     const ph = x.photoId && photos.find((p) => p.id === x.photoId);
     return '<div class="item' + (x.done ? ' done' : '') + '">' + check(x.done, 'bucket-toggle', x.id, x.text) +
       '<button class="item-body" type="button" data-action="bucket-edit" data-id="' + x.id + '"><span class="t">' + esc(x.text) + '</span><span class="m"><span class="cat cat-' + x.cat + '">' + catName(x.cat) + '</span>' +
+      (x.lat != null ? '<span class="pin-mark" title="On the map">📍</span>' : '') +
       (x.done && x.doneAt ? ' Done ' + shortDate(parseISO(x.doneAt)) : x.note ? ' ' + esc(x.note) : '') + '</span></button>' +
       (ph ? '<button class="bthumb" type="button" data-action="view-photo" data-id="' + ph.id + '"><img src="' + ph.src + '" alt="Photo from that day"></button>' : '') + '</div>';
   }
@@ -1004,7 +1048,8 @@
     const all = data.bucket, done = all.filter((x) => x.done).length, p = bucketPick();
     const more = all.filter((x) => !x.done && (!p || x.id !== p.id)).slice(0, 2);
     return '<section class="section"><div class="section-head"><h2 class="title-m">New York bucket list</h2><a href="#/bucket">' + (all.length ? done + ' of ' + all.length + ' done' : 'Open') + '</a></div>' +
-      pickCard() + (more.length ? '<div class="card list">' + more.map(bucketRow).join('') + '</div>' : '') + '</section>';
+      pickCard() + (more.length ? '<div class="card list">' + more.map(bucketRow).join('') + '</div>' : '') +
+      (all.length ? '<div class="btn-row"><a class="btn" href="#/map">🗺️ Map</a><button class="btn" type="button" data-action="bucket-suggest">💡 Suggestions</button></div>' : '') + '</section>';
   }
   function renderBucket() {
     const all = data.bucket, done = all.filter((x) => x.done).length;
@@ -1013,26 +1058,51 @@
       const items = all.filter((x) => x.cat === k).sort((a, b) => (a.done - b.done) || (a.created - b.created));
       return items.length ? '<section class="section"><p class="flabel">' + l + '</p><div class="card list">' + items.map(bucketRow).join('') + '</div></section>' : '';
     }).join('');
-    return '<a class="back" href="#/">‹ Home</a><div><h1 class="title-l">New York bucket list</h1><p class="sub">' + plural(all.length, 'idea') + ' · ' + done + ' done · tick one off and add a photo</p></div>' +
-      bar(all.length ? done / all.length : 0) + pickCard() + '<div class="chips">' + chips + '</div>' + (groups || '<p class="empty">Nothing here yet. Add your own below.</p>') +
-      '<p class="hint">Tap one to edit or delete it. Add your own with the bar at the bottom.</p>';
+    return '<a class="back" href="#/">‹ Home</a><div><h1 class="title-l">New York bucket list</h1><p class="sub">' + (all.length ? plural(all.length, 'idea') + ' · ' + done + ' done' : 'Empty for now') + '</p></div>' +
+      (all.length ? bar(done / all.length) : '') + pickCard() +
+      (all.length ? '<div class="btn-row"><a class="btn" href="#/map">🗺️ See the map</a><button class="btn" type="button" data-action="bucket-suggest">💡 Suggestions</button></div>' +
+        '<div class="chips">' + chips + '</div>' + (groups || '<p class="empty">Nothing of this type yet.</p>') : '') +
+      '<p class="hint">Add your own with the bar at the bottom. Tap one to edit it or put it on the map.</p>';
   }
-  function bucketForm(x) {
+  // Suggestions, a few at a time. Add puts it on the list (with its map pin), No thanks hides it for good.
+  function suggestSheet() {
+    const left = sugLeft();
+    const start = left.length ? sugOffset % left.length : 0;
+    const shown = left.slice(start, start + 4).concat(left.slice(0, Math.max(0, start + 4 - left.length))).slice(0, Math.min(4, left.length));
+    openSheet('<div><h2>Suggestions</h2>' +
+      (shown.length ? '<p class="hint">Add the ones you like. They go on your list and on the map.</p><div class="sug-list">' + shown.map((s) =>
+        '<div class="sug"><div class="sug-body"><span class="cat cat-' + s[0] + '">' + catName(s[0]) + '</span><b>' + esc(s[1]) + '</b>' + (s[2] ? '<small>' + esc(s[2]) + '</small>' : '') + '</div>' +
+        '<div class="sug-btns"><button class="btn small" type="button" data-action="sug-no" data-id="' + esc(s[1]) + '">No thanks</button><button class="btn small primary" type="button" data-action="sug-add" data-id="' + esc(s[1]) + '">+ Add</button></div></div>').join('') + '</div>' +
+        '<p class="hint">' + plural(left.length, 'idea') + ' left.</p>' + (left.length > 4 ? '<button class="btn" type="button" data-action="sug-more">Show me different ones</button>' : '')
+        : '<p class="hint" style="font-size:15px">That’s all the suggestions. Add your own any time with the bar on the bucket list page.</p>') +
+      (data.bucketNo.length ? '<button class="link-btn" type="button" data-action="sug-reset" style="align-self:center">Bring back the ' + plural(data.bucketNo.length, 'one') + ' I said no to</button>' : '') +
+      '<button class="btn" type="button" data-action="close-sheet">Done</button></div>');
+  }
+  function addSuggestion(text) {
+    const s = SUGGESTIONS.find((x) => x[1] === text);
+    if (!s || data.bucket.some((b) => b.sug === text)) return;
+    data.bucket.push({ id: uid(), cat: s[0], text: s[1], note: s[2], lat: s[3], lng: s[4], sug: s[1], done: false, created: Date.now() });
+    save(); render(); suggestSheet(); toast('Added: ' + s[1]);
+  }
+  function bucketForm(x, at) {
     const isNew = !x;
-    x = x || { text: '', cat: bucketFilter !== 'all' ? bucketFilter : 'do', note: '' };
+    x = x || { text: '', cat: bucketFilter !== 'all' ? bucketFilter : 'do', note: '', lat: at ? at[0] : null, lng: at ? at[1] : null };
     openSheet('<form id="bucket-form" novalidate><h2>' + (isNew ? 'Add to bucket list' : 'Edit') + '</h2>' +
       '<div class="field"><label for="bf-text">What</label><input id="bf-text" name="text" required value="' + esc(x.text) + '" placeholder="e.g. Brunch in the West Village"></div>' +
       '<div class="field"><label for="bf-cat">Type</label><select id="bf-cat" name="cat">' + BUCKET_CATS.map(([k, l]) => '<option value="' + k + '"' + (x.cat === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></div>' +
       '<div class="field"><label for="bf-note">Note (optional)</label><input id="bf-note" name="note" value="' + esc(x.note || '') + '" placeholder="Where, when, who with"></div>' +
+      (isNew && at ? '<p class="hint">📍 Pinned where you tapped on the map.</p>' : '') +
       '<div class="btn-row"><button class="btn" type="button" data-action="close-sheet">Cancel</button><button class="btn primary" type="submit">Save</button></div>' +
-      (isNew ? '' : (x.done ? '<button class="btn" type="button" data-action="bucket-photo" data-id="' + x.id + '">' + (x.photoId ? 'Change the photo' : 'Add a photo') + '</button>' : '') +
+      (isNew ? '' : '<button class="btn" type="button" data-action="bucket-place" data-id="' + x.id + '">📍 ' + (x.lat != null ? 'Move its pin on the map' : 'Put it on the map') + '</button>' +
+        (x.done ? '<button class="btn" type="button" data-action="bucket-photo" data-id="' + x.id + '">' + (x.photoId ? 'Change the photo' : 'Add a photo') + '</button>' : '') +
         '<button class="btn danger" type="button" data-action="bucket-delete" data-id="' + x.id + '">Delete</button>') + '</form>', (root) => {
       const f = $('#bucket-form', root);
+      if (isNew) setTimeout(() => f.text.focus(), 50);
       f.addEventListener('submit', (ev) => {
         ev.preventDefault();
         const text = f.text.value.trim();
         if (!text) { f.text.focus(); return; }
-        if (isNew) data.bucket.push({ id: uid(), cat: f.cat.value, text, note: f.note.value.trim(), done: false, created: Date.now() });
+        if (isNew) data.bucket.push({ id: uid(), cat: f.cat.value, text, note: f.note.value.trim(), lat: x.lat, lng: x.lng, done: false, created: Date.now() });
         else Object.assign(x, { text, cat: f.cat.value, note: f.note.value.trim() });
         save(); closeSheet(); render(); toast(isNew ? 'Added' : 'Saved');
       });
@@ -1047,6 +1117,49 @@
       openSheet('<div><h2>Nice one!</h2><p class="hint" style="font-size:15px">“' + esc(x.text) + '” is ticked off. Add a photo from that day?</p>' +
         '<div class="btn-row"><button class="btn" type="button" data-action="close-sheet">Not now</button><button class="btn primary" type="button" data-action="bucket-photo" data-id="' + x.id + '">Add a photo</button></div></div>');
     }
+  }
+
+  // ---------- New York map ----------
+  // Leaflet (lib/leaflet) with map tiles from CARTO, built on OpenStreetMap. Only map squares of New York are fetched.
+  let nyMap = null, mapPlacing = null, mapAdding = false;
+  function renderMap() {
+    const placing = mapPlacing && data.bucket.find((b) => b.id === mapPlacing);
+    const pinned = data.bucket.filter((b) => b.lat != null).length;
+    const msg = placing ? 'Tap the map where “' + esc(placing.text) + '” is.' : mapAdding ? 'Tap the map to drop a pin for a new place.' : '';
+    return '<a class="back" href="#/bucket">‹ Bucket list</a><div><h1 class="title-l">New York map</h1><p class="sub">' + plural(pinned, 'place') + ' on the map · ★ is Columbia</p></div>' +
+      (msg ? '<div class="map-msg"><span>' + msg + '</span><button type="button" data-action="map-cancel">Cancel</button></div>' : '') +
+      '<div id="ny-map" class="ny-map' + (msg ? ' placing' : '') + '"></div>' +
+      (msg ? '' : '<button class="btn primary" type="button" data-action="map-add">📍 Drop a pin for a new place</button>') +
+      '<div class="map-key">' + BUCKET_CATS.map(([k, l]) => '<span><i class="dot-' + k + '"></i>' + l + '</span>').join('') + '<span><i class="dot-done"></i>Done</span></div>' +
+      '<p class="hint">Tap a pin to see it. To pin something already on your list, open it on the bucket list and choose “Put it on the map”. Map © OpenStreetMap contributors, © CARTO.</p>';
+  }
+  function initMap() {
+    if (nyMap) { nyMap.remove(); nyMap = null; }
+    const el = document.getElementById('ny-map');
+    if (!el || !window.L) { if (el) el.innerHTML = '<p class="empty" style="padding:16px">The map couldn’t load.</p>'; return; }
+    nyMap = L.map(el, { zoomControl: true, attributionControl: true }).setView([40.765, -73.975], 12);
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+      maxZoom: 19, subdomains: 'abcd', attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors © <a href="https://carto.com/attributions">CARTO</a>'
+    }).addTo(nyMap);
+    L.marker(COLUMBIA, { icon: L.divIcon({ className: 'pin-cu', html: '★', iconSize: [30, 30] }), title: 'Columbia' }).addTo(nyMap).bindPopup('<b>Columbia</b><br>Home from August');
+    const pts = [COLUMBIA];
+    data.bucket.filter((b) => b.lat != null).forEach((b) => {
+      const m = L.marker([b.lat, b.lng], { icon: L.divIcon({ className: 'pin pin-' + (b.done ? 'done' : b.cat), html: b.done ? '✓' : '', iconSize: [22, 22] }), title: b.text }).addTo(nyMap);
+      m.bindPopup('<b>' + esc(b.text) + '</b>' + (b.note ? '<br>' + esc(b.note) : '') + '<br><button type="button" class="link-btn" data-action="bucket-edit" data-id="' + b.id + '">Open</button>');
+      pts.push([b.lat, b.lng]);
+    });
+    if (pts.length > 1) nyMap.fitBounds(pts, { padding: [30, 30], maxZoom: 14 });
+    nyMap.on('click', (ev) => {
+      const at = [Number(ev.latlng.lat.toFixed(5)), Number(ev.latlng.lng.toFixed(5))];
+      if (mapPlacing) {
+        const b = data.bucket.find((x) => x.id === mapPlacing); mapPlacing = null;
+        if (b) { b.lat = at[0]; b.lng = at[1]; save(); toast('Pinned: ' + b.text); }
+        render();
+      } else if (mapAdding) {
+        mapAdding = false; render(); bucketForm(null, at);
+      }
+    });
+    setTimeout(() => nyMap && nyMap.invalidateSize(), 60);
   }
 
   // A clock face showing the time now in a city, for the welcome slides.
@@ -1344,11 +1457,12 @@
     const d = parsed.data;
     if (!d || !Array.isArray(d.admin) || !Array.isArray(d.sessions)) { toast('That backup looks damaged'); return; }
     if (!confirm('Replace what’s on this phone with the backup from ' + (parsed.exportedAt ? shortDate(new Date(parsed.exportedAt)) : 'that file') + '?')) return;
-    data = Object.assign(emptyData(), d);
+    data = Object.assign(emptyData(), d, { bucketV2: !!d.bucketV2, adminV2: !!d.adminV2 });
     data.dates = Object.assign({ classes: '', move: '', training: '' }, d.dates);
     ['rowLog', 'bucket'].forEach((k) => { if (!Array.isArray(data[k])) data[k] = []; });
     if (!data.quiz || typeof data.quiz !== 'object' || Array.isArray(data.quiz)) data.quiz = {};
-    if (!data.bucketSeeded) seedBucket(data);
+    if (!Array.isArray(data.bucketNo)) data.bucketNo = [];
+    migrateLists(data);
     save();
     if (Array.isArray(parsed.photos)) { await photoDB.clear().catch(() => {}); await addPhotos(parsed.photos); }
     await refreshPhotos(); closeSheet(); render(); toast('Backup restored');
@@ -1402,6 +1516,14 @@
       case 'bucket-toggle': toggleBucket(id); break;
       case 'bucket-edit': { const x = data.bucket.find((b) => b.id === id); if (x) bucketForm(x); break; }
       case 'bucket-filter': bucketFilter = id; render(); break;
+      case 'bucket-suggest': sugOffset = 0; suggestSheet(); break;
+      case 'sug-add': addSuggestion(id); break;
+      case 'sug-no': if (!data.bucketNo.includes(id)) data.bucketNo.push(id); save(); suggestSheet(); break;
+      case 'sug-more': sugOffset += 4; suggestSheet(); break;
+      case 'sug-reset': data.bucketNo = []; save(); suggestSheet(); break;
+      case 'bucket-place': mapPlacing = id; mapAdding = false; closeSheet(); if (route() === 'map') render(); else location.hash = '#/map'; break;
+      case 'map-add': mapAdding = true; mapPlacing = null; render(); break;
+      case 'map-cancel': mapAdding = false; mapPlacing = null; render(); break;
       case 'bucket-photo': bucketPhotoFor = id; closeSheet(); photoInput.click(); break;
       case 'bucket-delete':
         if (confirm('Delete this from the bucket list?')) { data.bucket = data.bucket.filter((b) => b.id !== id); save(); closeSheet(); render(); toast('Deleted'); }
