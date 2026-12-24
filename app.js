@@ -24,7 +24,7 @@
     }
   } catch (e) { /* ignore */ }
   let previewOn = ls.get(PREVIEW_KEY) === '1';
-  const APP_VERSION = 'Version 5';
+  const APP_VERSION = 'Version 6';
   let mode = previewOn ? ls.get(MODE_KEY) || 'real' : 'real';
   if (!['real', 'first', 'full'].includes(mode)) mode = 'real';
   const storeKey = mode === 'real' ? KEY : KEY + '-' + mode;
@@ -45,7 +45,7 @@
   };
 
   function emptyData() {
-    return { version: 1, name: '', startedAt: iso(today()), dates: { classes: '', move: HALLS_DATE, training: '' }, hallsSeeded: true, admin: [], take: [], buy: [], sessions: [], goals: [], rowLog: [], lastBackup: null };
+    return { version: 1, name: '', startedAt: iso(today()), dates: { classes: '', move: HALLS_DATE, training: '' }, hallsSeeded: true, admin: [], take: [], buy: [], sessions: [], goals: [], rowLog: [], quiz: {}, bucket: [], lastBackup: null };
   }
   function withExamples(d) {
     const t = Date.now();
@@ -64,11 +64,14 @@
         const d = Object.assign(emptyData(), parsed, { hallsSeeded: !!parsed.hallsSeeded });
         d.dates = Object.assign({ classes: '', move: '', training: '' }, d.dates);
         if (!d.hallsSeeded) { if (!d.dates.move) d.dates.move = HALLS_DATE; d.hallsSeeded = true; }
-        ['admin', 'take', 'buy', 'sessions', 'goals', 'rowLog'].forEach((k) => { if (!Array.isArray(d[k])) d[k] = []; });
+        ['admin', 'take', 'buy', 'sessions', 'goals', 'rowLog', 'bucket'].forEach((k) => { if (!Array.isArray(d[k])) d[k] = []; });
+        if (!d.quiz || typeof d.quiz !== 'object' || Array.isArray(d.quiz)) d.quiz = {};
+        if (!d.bucketSeeded) seedBucket(d);
         return d;
       }
     } catch (e) { /* start fresh */ }
     const fresh = mode === 'full' ? sampleFull() : withExamples(emptyData());
+    if (!fresh.bucketSeeded) seedBucket(fresh);
     // Preview copies borrow her name from the real data so they look like hers.
     if (mode !== 'real') { try { fresh.name = (JSON.parse(localStorage.getItem(KEY) || '{}').name) || ''; } catch (e) { /* ignore */ } }
     return fresh;
@@ -110,6 +113,10 @@
       x.sessions.push({ id: uid(), date: iso(day), title, detail, metres: metres || null, done: day < t && !(w === -1 && i === 3), created: now + w * 10 + i });
     });
     const res = (list) => list.map(([ago, value]) => ({ id: uid(), date: d(-ago), value }));
+    x.quiz = {};
+    for (let i = 1; i <= 5; i++) { const day = addDays(t, -i), qz = quizFor(day); if (qz) x.quiz[iso(day)] = { q: qz.i, pick: i === 3 ? (qz.q[2] + 1) % 3 : qz.q[2] }; }
+    seedBucket(x);
+    [0, 6, 12].forEach((k, i) => { x.bucket[k].done = true; x.bucket[k].doneAt = d(-(i + 2) * 5); });
     x.rowLog = [
       { id: uid(), date: d(-40), metres: 210000, note: 'November training' },
       { id: uid(), date: d(-12), metres: 140000, note: 'Water outings' },
@@ -228,19 +235,19 @@
   let packTab = 'take';
   function route() {
     const h = location.hash.replace(/^#\/?/, '');
-    return ['admin', 'packing', 'training', 'goals', 'photos', 'row'].includes(h) ? h : 'home';
+    return ['admin', 'packing', 'training', 'goals', 'photos', 'row', 'bucket'].includes(h) ? h : 'home';
   }
   function render() {
     const r = route();
-    const html = { home: renderHome, admin: renderAdmin, packing: renderPacking, training: renderTraining, goals: renderGoals, photos: renderPhotos, row: renderRow }[r]();
+    const html = { home: renderHome, admin: renderAdmin, packing: renderPacking, training: renderTraining, goals: renderGoals, photos: renderPhotos, row: renderRow, bucket: renderBucket }[r]();
     app.innerHTML = html;
     document.body.dataset.page = r;
     const add = $('#addbar');
-    add.hidden = !(r === 'admin' || r === 'packing');
+    add.hidden = !(r === 'admin' || r === 'packing' || r === 'bucket');
     if (!add.hidden) {
       const inp = $('#add-text');
-      inp.placeholder = r === 'admin' ? 'Add a task…' : packTab === 'take' ? 'Add something to take…' : 'Add something to buy…';
-      $('#add-label').textContent = r === 'admin' ? 'New admin task' : packTab === 'take' ? 'New thing to take' : 'New thing to buy';
+      inp.placeholder = r === 'bucket' ? 'Add your own…' : r === 'admin' ? 'Add a task…' : packTab === 'take' ? 'Add something to take…' : 'Add something to buy…';
+      $('#add-label').textContent = r === 'bucket' ? 'New bucket list idea' : r === 'admin' ? 'New admin task' : packTab === 'take' ? 'New thing to take' : 'New thing to buy';
     }
   }
   window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
@@ -248,40 +255,11 @@
   // ---------- Home ----------
   function renderHome() {
     return (mode !== 'real' ? '<div class="preview-bar"><span><b>Preview:</b> ' + MODE_NAMES[mode] + '. Her data isn’t touched.</span><button type="button" data-action="mode-real">Back to real</button></div>' : '') +
-      '<header class="top"><div><p class="eyebrow">Countdown to</p><h1 class="title-xl">Columbia</h1><p class="sub">' + (data.name ? esc(data.name) + ' · ' : '') + 'New York</p></div>' +
-      '<button class="icon-btn" type="button" data-action="settings" aria-label="Settings and backup">' + GEAR + '</button></header>' +
-      heroCard() +
-      '<div class="grid2">' + miniCard('move') + miniCard('training') + '</div>' +
-      nycNow() +
+      homeHeader() + quizCard() + bucketPreview() + nycNow() +
       adminPreview() +
       '<div class="grid2">' + listTile('take', BAG, 'To take', 'packed') + listTile('buy', SHOP, 'To buy', 'bought') + '</div>' +
       trainingPreview() + rowPreview() + goalsPreview() + photosPreview() +
       '<div class="foot"><p>' + backupText() + '</p><button class="btn small" type="button" data-action="backup">Back up</button></div>';
-  }
-
-  function heroCard() {
-    const c = cd('classes');
-    if (!c) {
-      return '<button class="hero" type="button" data-action="edit-date" data-id="classes"><div class="hero-row"><p class="hero-label">First day of classes</p></div>' +
-        '<div class="big-num"><span class="n">TBC</span></div><p style="font-size:15px">Tap to add the date once you know it.</p></button>';
-    }
-    const start = parseISO(data.startedAt || iso(today()));
-    const total = Math.max(1, daysBetween(start, c.date));
-    const gone = Math.max(0, daysBetween(start, today()));
-    const frac = c.days <= 0 ? 1 : gone / total;
-    const w = Math.floor(c.days / 7), d = c.days % 7;
-    const num = c.days > 0 ? '<span class="n">' + c.days + '</span><span class="u">' + (c.days === 1 ? 'day' : 'days') + ' to go</span>' : '<span class="n" style="font-size:64px">' + esc(daysText(c.days)) + '</span>';
-    return '<button class="hero" type="button" data-action="edit-date" data-id="classes"><div class="hero-row"><p class="hero-label">First day of classes</p></div>' +
-      '<div class="big-num">' + num + '</div>' +
-      '<p style="font-size:15px">' + fullDate(c.date) + (c.days > 6 ? ' · ' + plural(w, 'week') + (d ? ', ' + plural(d, 'day') : '') : '') + '</p>' +
-      bar(frac) + '<p class="small">' + (Math.round(frac * 100) ? Math.round(frac * 100) + '% of the way there' : 'The countdown starts here') + '</p></button>';
-  }
-
-  function miniCard(key) {
-    const c = cd(key), lbl = COUNTDOWNS[key].label;
-    if (!c) return '<button class="card mini" type="button" data-action="edit-date" data-id="' + key + '"><span class="lbl">' + lbl + '</span><span class="val">TBC</span><span class="act">+ Add date</span></button>';
-    const val = c.days > 0 ? c.days + '<small>' + (c.days === 1 ? 'day' : 'days') + '</small>' : '<span style="font-size:28px">' + esc(daysText(c.days)) + '</span>';
-    return '<button class="card mini" type="button" data-action="edit-date" data-id="' + key + '"><span class="lbl">' + lbl + '</span><span class="val">' + val + '</span><span class="when">' + fullDate(c.date) + '</span></button>';
   }
 
   function adminPreview() {
@@ -421,6 +399,7 @@
     if (!text) { inp.focus(); return; }
     const r = route(), item = { id: uid(), text, done: false, created: Date.now() };
     if (r === 'admin') { item.due = ''; data.admin.push(item); }
+    else if (r === 'bucket') { item.cat = bucketFilter !== 'all' ? bucketFilter : 'do'; item.note = ''; data.bucket.push(item); toast('Added to ' + catName(item.cat) + '. Tap it to change the type.'); }
     else data[packTab].push(item);
     inp.value = '';
     save(); render(); $('#add-text').focus();
@@ -899,21 +878,175 @@
     const w = weatherOn() ? readWeather() : null, fresh = w && Date.now() - w.at < 6 * 3600000;
     return '<section class="section"><div class="section-head"><h2 class="title-m">New York right now</h2></div>' +
       '<div class="card nyc-now">' + cityCell(NY, fresh ? w.ny : null, true) + cityCell(HOME, fresh ? w.home : null, false) +
-      '<p class="nyc-foot">' + behindText() + (fresh ? ' · Weather: Open-Meteo' : '') + '</p></div>' + factCard() + '</section>';
+      '<p class="nyc-foot">' + behindText() + (fresh ? ' · Weather: Open-Meteo' : '') + '</p></div></section>';
   }
   // Keeps the clocks ticking without redrawing the page.
   setInterval(() => document.querySelectorAll('.clock[data-tz]').forEach((el) => { el.textContent = clockText(el.dataset.tz); }), 15000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && route() === 'home') { render(); refreshWeather(); } });
 
-  // ---------- Daily New York or Columbia fact ----------
-  const FACT_KINDS = { columbia: 'Columbia', nyc: 'New York', words: 'Speaking American' };
-  function factCard() {
-    const list = window.FACTS || [];
-    if (!list.length) return '';
-    // A new fact each day, starting from the first one on Christmas Day 2026.
-    const n = daysBetween(new Date(2026, 11, 25), today());
-    const [kind, text] = list[((n % list.length) + list.length) % list.length];
-    return '<div class="card fact"><p class="eyebrow">Today’s fact · ' + FACT_KINDS[kind] + '</p><p>' + esc(text) + '</p></div>';
+  // ---------- New home header ----------
+  // A drawn New York skyline with one slim line for the nearest date. Tapping it opens all the countdowns.
+  const DATE_WORDS = { classes: 'to your first class', move: 'to move-in', training: 'to first training' };
+  function nextDate() {
+    return ['move', 'classes', 'training'].map((k) => Object.assign({ key: k }, cd(k) || {})).filter((x) => x.days > 0).sort((a, b) => a.days - b.days)[0];
+  }
+  function homeHeader() {
+    const n = nextDate();
+    const line = n ? '<span class="hh-n">' + n.days + '</span><span class="hh-w">' + (n.days === 1 ? 'day ' : 'days ') + DATE_WORDS[n.key] + '</span>'
+      : '<span class="hh-w">Add your dates</span>';
+    return '<header class="home-hero"><div class="hh-top"><div><p class="eyebrow">Countdown to</p><h1 class="title-xl">Columbia</h1>' +
+      (data.name ? '<p class="sub">' + esc(data.name) + ' · New York</p>' : '') + '</div>' +
+      '<button class="icon-btn" type="button" data-action="settings" aria-label="Settings and backup">' + GEAR + '</button></div>' +
+      '<button class="hh-line" type="button" data-action="all-dates"><span class="hh-main">' + line + '</span><span class="hh-more">All dates ›</span></button></header>';
+  }
+  function datesSheet() {
+    openSheet('<div><h2>Countdowns</h2><div class="dates-list">' + ['move', 'classes', 'training'].map((k) => {
+      const c = cd(k);
+      return '<button class="date-row" type="button" data-action="edit-date" data-id="' + k + '"><span><b>' + COUNTDOWNS[k].label + '</b><small>' + (c ? fullDate(c.date) : 'Tap to add the date') + '</small></span>' +
+        '<span class="date-num">' + (c ? (c.days > 0 ? c.days + '<small> days</small>' : esc(daysText(c.days))) : 'TBC') + '</span></button>';
+    }).join('') + '</div><p class="hint">Tap a date to change it.</p>' +
+      '<button class="btn" type="button" data-action="close-sheet">Done</button></div>');
+  }
+
+  // ---------- Daily New York quiz ----------
+  // One question a day, the same for everyone, starting from the first on Christmas Day 2026.
+  // Her answers live in data.quiz as { 'YYYY-MM-DD': { q: question number, pick: answer index } }.
+  const QUIZ_START = new Date(2026, 11, 25);
+  function quizFor(day) {
+    const list = window.QUIZ || [];
+    if (!list.length) return null;
+    const n = daysBetween(QUIZ_START, day), i = ((n % list.length) + list.length) % list.length;
+    return { i, num: n + 1, q: list[i] };
+  }
+  function quizStreak() {
+    const has = (d) => !!data.quiz[iso(d)];
+    let d = today();
+    if (!has(d)) d = addDays(d, -1);
+    let s = 0;
+    while (has(d)) { s++; d = addDays(d, -1); }
+    let best = 0, run = 0;
+    Object.keys(data.quiz).sort().forEach((k, i, arr) => {
+      run = i && daysBetween(parseISO(arr[i - 1]), parseISO(k)) === 1 ? run + 1 : 1;
+      best = Math.max(best, run);
+    });
+    return { now: s, best };
+  }
+  function quizCard() {
+    const t = today(), qz = quizFor(t);
+    if (!qz) return '';
+    const [question, opts, right, fact] = qz.q, ans = data.quiz[iso(t)], st = quizStreak();
+    const answered = ans && ans.q === qz.i;
+    const streak = st.now ? '<span class="streak">🔥 ' + st.now + '-day streak</span>' : '';
+    const optHtml = opts.map((o, k) => {
+      let cls = 'quiz-opt';
+      if (answered) cls += k === right ? ' right' : k === ans.pick ? ' wrong' : ' dim';
+      return '<button class="' + cls + '" type="button" data-action="quiz-answer" data-id="' + k + '"' + (answered ? ' disabled' : '') + '><span class="ql">' + 'ABC'[k] + '</span><span>' + esc(o) + '</span>' + (answered && k === right ? '<span class="qtick">✓</span>' : '') + '</button>';
+    }).join('');
+    const mon = mondayOf(t);
+    const week = DOW.map((dn, k) => {
+      const d = addDays(mon, k), done = !!data.quiz[iso(d)];
+      return '<span class="qd"><small>' + dn.charAt(0) + '</small><i class="' + (done ? 'on' : d > t ? 'future' : '') + '">' + (done ? CHECK : '') + '</i></span>';
+    }).join('');
+    const after = answered ? '<div class="quiz-fact"><p class="qres ' + (ans.pick === right ? 'ok' : 'no') + '">' + (ans.pick === right ? 'Correct!' : 'Not quite. It’s ' + esc(opts[right]) + '.') + '</p><p>' + esc(fact) + '</p></div>' +
+      '<div class="quiz-week">' + week + '</div><p class="hint" style="text-align:center">Come back tomorrow for ' + (qz.num >= 0 ? 'question ' + (qz.num + 1) : 'another') + '.' + (st.best > 1 ? ' Best streak: ' + st.best + ' days.' : '') + '</p>'
+      : '<p class="hint">One question a day. Answer to keep your streak going.</p>';
+    return '<section class="section"><div class="section-head"><h2 class="title-m">Daily New York quiz</h2></div>' +
+      '<div class="card quiz"><div class="quiz-head"><p class="eyebrow">' + (qz.num >= 1 ? 'Question ' + qz.num : 'Practice question') + '</p>' + streak + '</div>' +
+      '<p class="quiz-q">' + esc(question) + '</p>' + optHtml + after + '</div></section>';
+  }
+  function answerQuiz(k) {
+    const t = iso(today()), qz = quizFor(today());
+    if (!qz || data.quiz[t]) return;
+    data.quiz[t] = { q: qz.i, pick: k };
+    save(); render();
+    const st = quizStreak();
+    toast(k === qz.q[2] ? (st.now > 1 ? 'Correct! ' + st.now + ' days in a row' : 'Correct!') : (st.now > 1 ? 'Streak kept: ' + st.now + ' days' : 'Answer saved'));
+  }
+
+  // ---------- New York bucket list ----------
+  const BUCKET_CATS = [['eat', 'Eat'], ['see', 'See'], ['do', 'Do'], ['run', 'Run & row']];
+  const BUCKET_START = [
+    ['eat', 'Bagel at Absolute Bagels', 'Broadway near 108th, close to campus'], ['eat', 'A slice at Joe’s Pizza', ''], ['eat', 'Cheesecake at Junior’s', 'Brooklyn'],
+    ['eat', 'Pastrami at Katz’s Delicatessen', 'Lower East Side. Hang on to your ticket'], ['eat', 'Soul food at Sylvia’s in Harlem', ''], ['eat', 'A hot pretzel from a street cart', ''],
+    ['see', 'Statue of Liberty and Ellis Island', ''], ['see', 'Top of the Rock at sunset', ''], ['see', 'The Met', ''],
+    ['see', 'The whispering gallery at Grand Central', 'Outside the Oyster Bar'], ['see', 'Times Square at night', ''], ['see', 'The Staten Island Ferry', 'Free, with a great view'],
+    ['do', 'Walk across the Brooklyn Bridge', ''], ['do', 'See a Broadway show', ''], ['do', 'Ice skating at Rockefeller Center', 'Winter'],
+    ['do', 'Walk the High Line', ''], ['do', 'A Yankees game in the Bronx', ''], ['do', 'The Thanksgiving Day Parade', ''],
+    ['run', 'Run the Central Park loop', 'About 6 miles'], ['run', 'Run around the Reservoir in Central Park', 'About 1.6 miles'], ['run', 'Run the Hudson River Greenway', ''],
+    ['run', 'Run across the Brooklyn Bridge at sunrise', ''], ['run', 'Cheer on the NYC Marathon', 'First Sunday in November'], ['run', 'First outing on the Harlem River', '']
+  ];
+  function seedBucket(d) {
+    const t = Date.now();
+    d.bucket = BUCKET_START.map(([cat, text, note], i) => ({ id: uid(), cat, text, note, done: false, created: t + i }));
+    d.bucketSeeded = true;
+  }
+  let bucketFilter = 'all', pickOffset = 0, bucketPhotoFor = null;
+  function bucketPick() {
+    const open = data.bucket.filter((x) => !x.done);
+    if (!open.length) return null;
+    return open[(daysBetween(QUIZ_START, today()) * 7 + pickOffset + open.length * 100) % open.length];
+  }
+  const catName = (c) => (BUCKET_CATS.find((x) => x[0] === c) || ['', 'Do'])[1];
+  function pickCard() {
+    const p = bucketPick();
+    if (!p) return data.bucket.length ? '<div class="card pad"><p style="font-weight:600">You’ve done the lot. Add some more!</p></div>' : '';
+    return '<div class="pick"><p class="eyebrow">Picked for you · ' + catName(p.cat) + '</p><p class="pick-t">' + esc(p.text) + '</p>' + (p.note ? '<p class="pick-n">' + esc(p.note) + '</p>' : '') +
+      '<div class="btn-row"><button class="btn pick-another" type="button" data-action="bucket-another">🎲 Pick another</button><button class="btn pick-done" type="button" data-action="bucket-toggle" data-id="' + p.id + '">I’ve done it</button></div></div>';
+  }
+  function bucketRow(x) {
+    const ph = x.photoId && photos.find((p) => p.id === x.photoId);
+    return '<div class="item' + (x.done ? ' done' : '') + '">' + check(x.done, 'bucket-toggle', x.id, x.text) +
+      '<button class="item-body" type="button" data-action="bucket-edit" data-id="' + x.id + '"><span class="t">' + esc(x.text) + '</span><span class="m"><span class="cat cat-' + x.cat + '">' + catName(x.cat) + '</span>' +
+      (x.done && x.doneAt ? ' Done ' + shortDate(parseISO(x.doneAt)) : x.note ? ' ' + esc(x.note) : '') + '</span></button>' +
+      (ph ? '<button class="bthumb" type="button" data-action="view-photo" data-id="' + ph.id + '"><img src="' + ph.src + '" alt="Photo from that day"></button>' : '') + '</div>';
+  }
+  function bucketPreview() {
+    const all = data.bucket, done = all.filter((x) => x.done).length, p = bucketPick();
+    const more = all.filter((x) => !x.done && (!p || x.id !== p.id)).slice(0, 2);
+    return '<section class="section"><div class="section-head"><h2 class="title-m">New York bucket list</h2><a href="#/bucket">' + (all.length ? done + ' of ' + all.length + ' done' : 'Open') + '</a></div>' +
+      pickCard() + (more.length ? '<div class="card list">' + more.map(bucketRow).join('') + '</div>' : '') + '</section>';
+  }
+  function renderBucket() {
+    const all = data.bucket, done = all.filter((x) => x.done).length;
+    const chips = [['all', 'All']].concat(BUCKET_CATS).map(([k, l]) => '<button class="chip' + (bucketFilter === k ? ' on' : '') + '" type="button" data-action="bucket-filter" data-id="' + k + '" aria-pressed="' + (bucketFilter === k) + '">' + l + '</button>').join('');
+    const groups = BUCKET_CATS.filter(([k]) => bucketFilter === 'all' || bucketFilter === k).map(([k, l]) => {
+      const items = all.filter((x) => x.cat === k).sort((a, b) => (a.done - b.done) || (a.created - b.created));
+      return items.length ? '<section class="section"><p class="flabel">' + l + '</p><div class="card list">' + items.map(bucketRow).join('') + '</div></section>' : '';
+    }).join('');
+    return '<a class="back" href="#/">‹ Home</a><div><h1 class="title-l">New York bucket list</h1><p class="sub">' + plural(all.length, 'idea') + ' · ' + done + ' done · tick one off and add a photo</p></div>' +
+      bar(all.length ? done / all.length : 0) + pickCard() + '<div class="chips">' + chips + '</div>' + (groups || '<p class="empty">Nothing here yet. Add your own below.</p>') +
+      '<p class="hint">Tap one to edit or delete it. Add your own with the bar at the bottom.</p>';
+  }
+  function bucketForm(x) {
+    const isNew = !x;
+    x = x || { text: '', cat: bucketFilter !== 'all' ? bucketFilter : 'do', note: '' };
+    openSheet('<form id="bucket-form" novalidate><h2>' + (isNew ? 'Add to bucket list' : 'Edit') + '</h2>' +
+      '<div class="field"><label for="bf-text">What</label><input id="bf-text" name="text" required value="' + esc(x.text) + '" placeholder="e.g. Brunch in the West Village"></div>' +
+      '<div class="field"><label for="bf-cat">Type</label><select id="bf-cat" name="cat">' + BUCKET_CATS.map(([k, l]) => '<option value="' + k + '"' + (x.cat === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></div>' +
+      '<div class="field"><label for="bf-note">Note (optional)</label><input id="bf-note" name="note" value="' + esc(x.note || '') + '" placeholder="Where, when, who with"></div>' +
+      '<div class="btn-row"><button class="btn" type="button" data-action="close-sheet">Cancel</button><button class="btn primary" type="submit">Save</button></div>' +
+      (isNew ? '' : (x.done ? '<button class="btn" type="button" data-action="bucket-photo" data-id="' + x.id + '">' + (x.photoId ? 'Change the photo' : 'Add a photo') + '</button>' : '') +
+        '<button class="btn danger" type="button" data-action="bucket-delete" data-id="' + x.id + '">Delete</button>') + '</form>', (root) => {
+      const f = $('#bucket-form', root);
+      f.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const text = f.text.value.trim();
+        if (!text) { f.text.focus(); return; }
+        if (isNew) data.bucket.push({ id: uid(), cat: f.cat.value, text, note: f.note.value.trim(), done: false, created: Date.now() });
+        else Object.assign(x, { text, cat: f.cat.value, note: f.note.value.trim() });
+        save(); closeSheet(); render(); toast(isNew ? 'Added' : 'Saved');
+      });
+    });
+  }
+  function toggleBucket(id) {
+    const x = data.bucket.find((b) => b.id === id);
+    if (!x) return;
+    x.done = !x.done; x.doneAt = x.done ? iso(today()) : null;
+    save(); render();
+    if (x.done) {
+      openSheet('<div><h2>Nice one!</h2><p class="hint" style="font-size:15px">“' + esc(x.text) + '” is ticked off. Add a photo from that day?</p>' +
+        '<div class="btn-row"><button class="btn" type="button" data-action="close-sheet">Not now</button><button class="btn primary" type="button" data-action="bucket-photo" data-id="' + x.id + '">Add a photo</button></div></div>');
+    }
   }
 
   // A clock face showing the time now in a city, for the welcome slides.
@@ -958,11 +1091,16 @@
     if (!files.length) return;
     toast('Adding ' + plural(files.length, 'photo') + '…');
     let n = 0;
+    const forItem = bucketPhotoFor; bucketPhotoFor = null;
+    let firstId = null;
     for (const f of files) {
-      try { await photoDB.put({ id: uid(), src: await shrink(f), added: Date.now() + n }); n++; } catch (e) { /* skip files that aren't images */ }
+      try { const id = uid(); await photoDB.put({ id, src: await shrink(f), added: Date.now() + n }); firstId = firstId || id; n++; } catch (e) { /* skip files that aren't images */ }
     }
+    // A photo added from the bucket list is linked to that item, and also goes in the gallery.
+    const it = forItem && data.bucket.find((b) => b.id === forItem);
+    if (it && firstId) { it.photoId = firstId; save(); }
     await refreshPhotos();
-    toast(n ? plural(n, 'photo') + ' added' : 'Couldn’t read those files');
+    toast(n ? (it ? 'Photo added to “' + it.text + '” and the gallery' : plural(n, 'photo') + ' added') : 'Couldn’t read those files');
   });
 
   const viewer = $('#viewer');
@@ -1086,7 +1224,7 @@
       { photo: 'row1', kicker: 'Arrive ready', title: 'Summer training', body: 'Plan your weeks, tick off sessions, and set goals for move-in day to see if you’re on track.' },
       { art: 'row', kicker: 'Every metre counts', title: 'Row to New York', body: 'Your training moves a little boat from Reading, down the Thames and across the Atlantic. How far can you get before move-in day?' },
       { art: 'safe', kicker: 'All yours', title: 'Kept on your phone', body: 'Your lists and photos stay on this phone, nowhere else. Tap Back up now and then to keep a copy safe.' },
-      { art: 'nyc', kicker: 'Every day', title: 'A bit of New York', body: 'The time and weather in New York next to home, and something new about New York or Columbia each day. Then all that’s left is getting there.' }
+      { art: 'nyc', kicker: 'Every day', title: 'A bit of New York', body: 'The time and weather in New York next to home, a daily New York quiz, and a bucket list for when you get there. Then all that’s left is getting there.' }
     ];
   }
 
@@ -1208,6 +1346,9 @@
     if (!confirm('Replace what’s on this phone with the backup from ' + (parsed.exportedAt ? shortDate(new Date(parsed.exportedAt)) : 'that file') + '?')) return;
     data = Object.assign(emptyData(), d);
     data.dates = Object.assign({ classes: '', move: '', training: '' }, d.dates);
+    ['rowLog', 'bucket'].forEach((k) => { if (!Array.isArray(data[k])) data[k] = []; });
+    if (!data.quiz || typeof data.quiz !== 'object' || Array.isArray(data.quiz)) data.quiz = {};
+    if (!data.bucketSeeded) seedBucket(data);
     save();
     if (Array.isArray(parsed.photos)) { await photoDB.clear().catch(() => {}); await addPhotos(parsed.photos); }
     await refreshPhotos(); closeSheet(); render(); toast('Backup restored');
@@ -1255,6 +1396,16 @@
         break;
       }
       case 'add-metres': metresForm(); break;
+      case 'all-dates': datesSheet(); break;
+      case 'quiz-answer': answerQuiz(Number(id)); break;
+      case 'bucket-another': pickOffset++; render(); break;
+      case 'bucket-toggle': toggleBucket(id); break;
+      case 'bucket-edit': { const x = data.bucket.find((b) => b.id === id); if (x) bucketForm(x); break; }
+      case 'bucket-filter': bucketFilter = id; render(); break;
+      case 'bucket-photo': bucketPhotoFor = id; closeSheet(); photoInput.click(); break;
+      case 'bucket-delete':
+        if (confirm('Delete this from the bucket list?')) { data.bucket = data.bucket.filter((b) => b.id !== id); save(); closeSheet(); render(); toast('Deleted'); }
+        break;
       case 'delete-metres':
         if (confirm('Delete these metres?')) { data.rowLog = data.rowLog.filter((x) => x.id !== id); save(); render(); toast('Deleted'); }
         break;
