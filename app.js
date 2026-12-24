@@ -24,7 +24,7 @@
     }
   } catch (e) { /* ignore */ }
   let previewOn = ls.get(PREVIEW_KEY) === '1';
-  const APP_VERSION = 'Version 7';
+  const APP_VERSION = 'Version 8';
   let mode = previewOn ? ls.get(MODE_KEY) || 'real' : 'real';
   if (!['real', 'first', 'full'].includes(mode)) mode = 'real';
   const storeKey = mode === 'real' ? KEY : KEY + '-' + mode;
@@ -912,7 +912,7 @@
       '<button class="hh-line" type="button" data-action="all-dates"><span class="hh-main">' + line + '</span><span class="hh-more">All dates ›</span></button></header>';
   }
   function datesSheet() {
-    openSheet('<div><h2>Countdowns</h2><div class="dates-list">' + ['move', 'classes', 'training'].map((k) => {
+    openSheet('<div class="sheet-body"><h2>Countdowns</h2><div class="dates-list">' + ['move', 'classes', 'training'].map((k) => {
       const c = cd(k);
       return '<button class="date-row" type="button" data-action="edit-date" data-id="' + k + '"><span><b>' + COUNTDOWNS[k].label + '</b><small>' + (c ? fullDate(c.date) : 'Tap to add the date') + '</small></span>' +
         '<span class="date-num">' + (c ? (c.days > 0 ? c.days + '<small> days</small>' : esc(daysText(c.days))) : 'TBC') + '</span></button>';
@@ -1069,14 +1069,14 @@
     const left = sugLeft();
     const start = left.length ? sugOffset % left.length : 0;
     const shown = left.slice(start, start + 4).concat(left.slice(0, Math.max(0, start + 4 - left.length))).slice(0, Math.min(4, left.length));
-    openSheet('<div><h2>Suggestions</h2>' +
+    openSheet('<div class="sheet-body"><h2>Suggestions</h2>' +
       (shown.length ? '<p class="hint">Add the ones you like. They go on your list and on the map.</p><div class="sug-list">' + shown.map((s) =>
         '<div class="sug"><div class="sug-body"><span class="cat cat-' + s[0] + '">' + catName(s[0]) + '</span><b>' + esc(s[1]) + '</b>' + (s[2] ? '<small>' + esc(s[2]) + '</small>' : '') + '</div>' +
         '<div class="sug-btns"><button class="btn small" type="button" data-action="sug-no" data-id="' + esc(s[1]) + '">No thanks</button><button class="btn small primary" type="button" data-action="sug-add" data-id="' + esc(s[1]) + '">+ Add</button></div></div>').join('') + '</div>' +
-        '<p class="hint">' + plural(left.length, 'idea') + ' left.</p>' + (left.length > 4 ? '<button class="btn" type="button" data-action="sug-more">Show me different ones</button>' : '')
+        '<p class="hint">' + plural(left.length, 'idea') + ' left.</p>' + (left.length > 4 ? '<button class="btn" type="button" data-action="sug-more">🔄 Show me different ones</button>' : '')
         : '<p class="hint" style="font-size:15px">That’s all the suggestions. Add your own any time with the bar on the bucket list page.</p>') +
       (data.bucketNo.length ? '<button class="link-btn" type="button" data-action="sug-reset" style="align-self:center">Bring back the ' + plural(data.bucketNo.length, 'one') + ' I said no to</button>' : '') +
-      '<button class="btn" type="button" data-action="close-sheet">Done</button></div>');
+      '<button class="btn primary" type="button" data-action="close-sheet">Done</button></div>');
   }
   function addSuggestion(text) {
     const s = SUGGESTIONS.find((x) => x[1] === text);
@@ -1114,13 +1114,13 @@
     x.done = !x.done; x.doneAt = x.done ? iso(today()) : null;
     save(); render();
     if (x.done) {
-      openSheet('<div><h2>Nice one!</h2><p class="hint" style="font-size:15px">“' + esc(x.text) + '” is ticked off. Add a photo from that day?</p>' +
+      openSheet('<div class="sheet-body"><h2>Nice one!</h2><p class="hint" style="font-size:15px">“' + esc(x.text) + '” is ticked off. Add a photo from that day?</p>' +
         '<div class="btn-row"><button class="btn" type="button" data-action="close-sheet">Not now</button><button class="btn primary" type="button" data-action="bucket-photo" data-id="' + x.id + '">Add a photo</button></div></div>');
     }
   }
 
   // ---------- New York map ----------
-  // Leaflet (lib/leaflet) with map tiles from CARTO, built on OpenStreetMap. Only map squares of New York are fetched.
+  // Leaflet (lib/leaflet) with OpenStreetMap's standard tiles. Only map squares of New York are fetched.
   let nyMap = null, mapPlacing = null, mapAdding = false;
   function renderMap() {
     const placing = mapPlacing && data.bucket.find((b) => b.id === mapPlacing);
@@ -1128,19 +1128,24 @@
     const msg = placing ? 'Tap the map where “' + esc(placing.text) + '” is.' : mapAdding ? 'Tap the map to drop a pin for a new place.' : '';
     return '<a class="back" href="#/bucket">‹ Bucket list</a><div><h1 class="title-l">New York map</h1><p class="sub">' + plural(pinned, 'place') + ' on the map · ★ is Columbia</p></div>' +
       (msg ? '<div class="map-msg"><span>' + msg + '</span><button type="button" data-action="map-cancel">Cancel</button></div>' : '') +
-      '<div id="ny-map" class="ny-map' + (msg ? ' placing' : '') + '"></div>' +
+      '<div class="map-wrap"><div id="ny-map" class="ny-map' + (msg ? ' placing' : '') + '"></div><p id="map-offline" class="map-offline" hidden>The streets need an internet connection. Your pins still work.</p></div>' +
       (msg ? '' : '<button class="btn primary" type="button" data-action="map-add">📍 Drop a pin for a new place</button>') +
       '<div class="map-key">' + BUCKET_CATS.map(([k, l]) => '<span><i class="dot-' + k + '"></i>' + l + '</span>').join('') + '<span><i class="dot-done"></i>Done</span></div>' +
-      '<p class="hint">Tap a pin to see it. To pin something already on your list, open it on the bucket list and choose “Put it on the map”. Map © OpenStreetMap contributors, © CARTO.</p>';
+      '<p class="hint">Tap a pin to see it. To pin something already on your list, open it on the bucket list and choose “Put it on the map”. Map © OpenStreetMap contributors.</p>';
   }
   function initMap() {
     if (nyMap) { nyMap.remove(); nyMap = null; }
     const el = document.getElementById('ny-map');
     if (!el || !window.L) { if (el) el.innerHTML = '<p class="empty" style="padding:16px">The map couldn’t load.</p>'; return; }
     nyMap = L.map(el, { zoomControl: true, attributionControl: true }).setView([40.765, -73.975], 12);
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-      maxZoom: 19, subdomains: 'abcd', attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors © <a href="https://carto.com/attributions">CARTO</a>'
+    // OpenStreetMap's own tiles: free, no key, credit shown on the map. If they can't load (no signal),
+    // the pins still work and a small note says the streets will appear when back online.
+    let tileFails = 0, tileOk = 0;
+    const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
     }).addTo(nyMap);
+    tiles.on('tileload', () => { tileOk++; const n = document.getElementById('map-offline'); if (n) n.hidden = true; });
+    tiles.on('tileerror', () => { tileFails++; if (tileFails >= 3 && !tileOk) { const n = document.getElementById('map-offline'); if (n) n.hidden = false; } });
     L.marker(COLUMBIA, { icon: L.divIcon({ className: 'pin-cu', html: '★', iconSize: [30, 30] }), title: 'Columbia' }).addTo(nyMap).bindPopup('<b>Columbia</b><br>Home from August');
     const pts = [COLUMBIA];
     data.bucket.filter((b) => b.lat != null).forEach((b) => {
