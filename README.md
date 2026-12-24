@@ -14,6 +14,7 @@ A home-screen web app for iPhone: countdowns to the first day of classes, the mo
 - **New York right now:** clocks and weather for New York and Reading.
 - **Daily New York quiz:** one question a day from `quiz.js`, the same order for everyone, starting with question 1 on Christmas Day. A fun fact shows after answering, and the streak counts days answered, right or wrong.
 - **New York bucket list:** starts empty. "Get suggestions" offers ideas from a built-in list (with map positions) to add or turn down. She can add her own, tick them off with a photo, and pin them on a **New York map** (Leaflet in `lib/leaflet`, BSD licence; map tiles from OpenStreetMap (tile.openstreetmap.org, free, no key; light personal use is within their tile usage policy)). The map is the second outside call: it only fetches map squares of New York.
+- **My places:** the map also holds any place she wants (halls, boathouse, a favourite café) with a name and note, stored in `data.places`. Ticking "Add to my bucket list" turns it into a bucket list item instead. The map opens from the home screen.
 
 ## Hosting
 GitHub Pages: Settings → Pages → Deploy from a branch → `main`, folder `/ (root)`.

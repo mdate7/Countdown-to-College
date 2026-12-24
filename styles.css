@@ -374,3 +374,7 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 .sheet-body > .link-btn { align-self: center; }
 .map-wrap { position: relative; }
 .map-offline { position: absolute; left: 12px; right: 12px; bottom: 28px; z-index: 500; background: rgba(15, 42, 74, 0.9); color: #fff; border-radius: 12px; padding: 10px 12px; font-size: 13px; text-align: center; }
+.pin-place, .dot-place { background: #0F2A4A; }
+.pin-place { border-color: #B9D9EB; }
+.check-line { display: flex; align-items: center; gap: 10px; font-size: 16px; min-height: 44px; }
+.check-line input { width: 22px; height: 22px; accent-color: var(--blue); margin: 0; }
