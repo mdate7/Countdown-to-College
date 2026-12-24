@@ -10,7 +10,10 @@ A home-screen web app for iPhone: countdowns to the first day of classes, the mo
 - Photos can be shared as a file: Settings → Share photos only on one phone, then Restore or import on hers.
 - Ten photos come built in (the `photos` folder). They are added to the gallery once on first open, and two of them appear in the welcome slides. If she deletes one it stays deleted. Remove a file from `photos/`, `BUILT_IN_PHOTOS` in app.js and `sw.js` to take it out of the app.
 - **Row to New York:** ticked-off sessions with metres (typed in, or read from names like "8 × 500m" or "2 × 6k") plus extra metres she logs move a boat along a route from Reading, down the Thames and across the Atlantic (about 6,060 km). Map data in `atlantic.js`, coastlines from Natural Earth (public domain).
-- **New York right now:** clocks and weather for New York and Reading, and one fact a day from `facts.js` (New York, Columbia, and British vs American words), starting from the first one on Christmas Day.
+- **Home screen:** a drawn New York skyline at the top (`images/nyc-dusk.svg`, our own drawing) with one line for the nearest date; tapping it opens all the countdowns.
+- **New York right now:** clocks and weather for New York and Reading.
+- **Daily New York quiz:** one question a day from `quiz.js`, the same order for everyone, starting with question 1 on Christmas Day. A fun fact shows after answering, and the streak counts days answered, right or wrong.
+- **New York bucket list:** 24 starter ideas (Eat, See, Do, Run & row) that she can edit, delete or add to, a daily "picked for you" card, and an optional photo when she ticks one off (it also goes in the gallery).
 
 ## Hosting
 GitHub Pages: Settings → Pages → Deploy from a branch → `main`, folder `/ (root)`.
