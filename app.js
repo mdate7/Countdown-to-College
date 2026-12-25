@@ -24,7 +24,7 @@
     }
   } catch (e) { /* ignore */ }
   let previewOn = ls.get(PREVIEW_KEY) === '1';
-  const APP_VERSION = 'Version 8';
+  const APP_VERSION = 'Version 9';
   let mode = previewOn ? ls.get(MODE_KEY) || 'real' : 'real';
   if (!['real', 'first', 'full'].includes(mode)) mode = 'real';
   const storeKey = mode === 'real' ? KEY : KEY + '-' + mode;
@@ -45,7 +45,7 @@
   };
 
   function emptyData() {
-    return { version: 1, name: '', startedAt: iso(today()), dates: { classes: '', move: HALLS_DATE, training: '' }, hallsSeeded: true, admin: [], take: [], buy: [], sessions: [], goals: [], rowLog: [], quiz: {}, bucket: [], bucketNo: [], bucketV2: true, adminV2: true, lastBackup: null };
+    return { version: 1, name: '', startedAt: iso(today()), dates: { classes: '', move: HALLS_DATE, training: '' }, hallsSeeded: true, admin: [], take: [], buy: [], sessions: [], goals: [], rowLog: [], quiz: {}, bucket: [], places: [], bucketNo: [], bucketV2: true, adminV2: true, lastBackup: null };
   }
   function withExamples(d) {
     const t = Date.now();
@@ -63,7 +63,7 @@
         const d = Object.assign(emptyData(), parsed, { hallsSeeded: !!parsed.hallsSeeded, bucketV2: !!parsed.bucketV2, adminV2: !!parsed.adminV2 });
         d.dates = Object.assign({ classes: '', move: '', training: '' }, d.dates);
         if (!d.hallsSeeded) { if (!d.dates.move) d.dates.move = HALLS_DATE; d.hallsSeeded = true; }
-        ['admin', 'take', 'buy', 'sessions', 'goals', 'rowLog', 'bucket'].forEach((k) => { if (!Array.isArray(d[k])) d[k] = []; });
+        ['admin', 'take', 'buy', 'sessions', 'goals', 'rowLog', 'bucket', 'places'].forEach((k) => { if (!Array.isArray(d[k])) d[k] = []; });
         if (!d.quiz || typeof d.quiz !== 'object' || Array.isArray(d.quiz)) d.quiz = {};
         if (!Array.isArray(d.bucketNo)) d.bucketNo = [];
         migrateLists(d);
@@ -250,7 +250,7 @@
   function render() {
     const r = route();
     const html = { home: renderHome, admin: renderAdmin, packing: renderPacking, training: renderTraining, goals: renderGoals, photos: renderPhotos, row: renderRow, bucket: renderBucket, map: renderMap }[r]();
-    if (nyMap && r !== 'map') { nyMap.remove(); nyMap = null; }
+    if (nyMap && r !== 'map') { nyMap.closePopup(); nyMap.stop(); nyMap.off(); nyMap.remove(); nyMap = null; }
     app.innerHTML = html;
     document.body.dataset.page = r;
     if (r === 'map') initMap();
@@ -1049,7 +1049,7 @@
     const more = all.filter((x) => !x.done && (!p || x.id !== p.id)).slice(0, 2);
     return '<section class="section"><div class="section-head"><h2 class="title-m">New York bucket list</h2><a href="#/bucket">' + (all.length ? done + ' of ' + all.length + ' done' : 'Open') + '</a></div>' +
       pickCard() + (more.length ? '<div class="card list">' + more.map(bucketRow).join('') + '</div>' : '') +
-      (all.length ? '<div class="btn-row"><a class="btn" href="#/map">🗺️ Map</a><button class="btn" type="button" data-action="bucket-suggest">💡 Suggestions</button></div>' : '') + '</section>';
+      '<div class="btn-row"><a class="btn" href="#/map">🗺️ New York map</a>' + (all.length ? '<button class="btn" type="button" data-action="bucket-suggest">💡 Suggestions</button>' : '<a class="btn" href="#/bucket">Open the list</a>') + '</div></section>';
   }
   function renderBucket() {
     const all = data.bucket, done = all.filter((x) => x.done).length;
@@ -1123,18 +1123,45 @@
   // Leaflet (lib/leaflet) with OpenStreetMap's standard tiles. Only map squares of New York are fetched.
   let nyMap = null, mapPlacing = null, mapAdding = false;
   function renderMap() {
-    const placing = mapPlacing && data.bucket.find((b) => b.id === mapPlacing);
-    const pinned = data.bucket.filter((b) => b.lat != null).length;
-    const msg = placing ? 'Tap the map where “' + esc(placing.text) + '” is.' : mapAdding ? 'Tap the map to drop a pin for a new place.' : '';
-    return '<a class="back" href="#/bucket">‹ Bucket list</a><div><h1 class="title-l">New York map</h1><p class="sub">' + plural(pinned, 'place') + ' on the map · ★ is Columbia</p></div>' +
+    const placing = mapPlacing && (data.bucket.find((b) => b.id === mapPlacing) || data.places.find((b) => b.id === mapPlacing));
+    const pinned = data.bucket.filter((b) => b.lat != null).length + data.places.length;
+    const msg = placing ? 'Tap the map where “' + esc(placing.text || placing.name) + '” is.' : mapAdding ? 'Tap the map to drop a pin for a new place.' : '';
+    return '<a class="back" href="#/">‹ Home</a><div><h1 class="title-l">New York map</h1><p class="sub">' + plural(pinned, 'place') + ' on the map · ★ is Columbia</p></div>' +
       (msg ? '<div class="map-msg"><span>' + msg + '</span><button type="button" data-action="map-cancel">Cancel</button></div>' : '') +
       '<div class="map-wrap"><div id="ny-map" class="ny-map' + (msg ? ' placing' : '') + '"></div><p id="map-offline" class="map-offline" hidden>The streets need an internet connection. Your pins still work.</p></div>' +
       (msg ? '' : '<button class="btn primary" type="button" data-action="map-add">📍 Drop a pin for a new place</button>') +
-      '<div class="map-key">' + BUCKET_CATS.map(([k, l]) => '<span><i class="dot-' + k + '"></i>' + l + '</span>').join('') + '<span><i class="dot-done"></i>Done</span></div>' +
-      '<p class="hint">Tap a pin to see it. To pin something already on your list, open it on the bucket list and choose “Put it on the map”. Map © OpenStreetMap contributors.</p>';
+      '<div class="map-key">' + BUCKET_CATS.map(([k, l]) => '<span><i class="dot-' + k + '"></i>' + l + '</span>').join('') + '<span><i class="dot-done"></i>Done</span><span><i class="dot-place"></i>My places</span></div>' +
+      '<p class="hint">Pin anything: your halls, the boathouse, a favourite café. Tick “Add to my bucket list” if it’s somewhere you want to go. Tap a pin to see or change it. Map © OpenStreetMap contributors.</p>';
+  }
+  // A pin for any place. Ticking "Add to my bucket list" makes it a bucket list item instead (same pin, on the list too).
+  function placeForm(pl, at) {
+    const isNew = !pl;
+    pl = pl || { name: '', note: '', lat: at[0], lng: at[1] };
+    openSheet('<form id="place-form" novalidate><h2>' + (isNew ? 'New place' : 'Edit place') + '</h2>' +
+      '<div class="field"><label for="pf-name">Name</label><input id="pf-name" name="name" required value="' + esc(pl.name) + '" placeholder="e.g. My halls, the boathouse, best coffee"></div>' +
+      '<div class="field"><label for="pf-note">Note (optional)</label><input id="pf-note" name="note" value="' + esc(pl.note || '') + '"></div>' +
+      '<label class="check-line"><input type="checkbox" name="bucket"> Add to my bucket list</label>' +
+      '<div class="field" id="pf-catf" hidden><label for="pf-cat">Type</label><select id="pf-cat" name="cat">' + BUCKET_CATS.map(([k, l]) => '<option value="' + k + '"' + (k === 'do' ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></div>' +
+      '<div class="btn-row"><button class="btn" type="button" data-action="close-sheet">Cancel</button><button class="btn primary" type="submit">Save</button></div>' +
+      (isNew ? '' : '<button class="btn" type="button" data-action="bucket-place" data-id="' + pl.id + '">📍 Move its pin</button><button class="btn danger" type="button" data-action="place-delete" data-id="' + pl.id + '">Delete</button>') + '</form>', (root) => {
+      const f = $('#place-form', root);
+      if (isNew) setTimeout(() => f.name.focus(), 50);
+      f.bucket.addEventListener('change', () => { $('#pf-catf', root).hidden = !f.bucket.checked; });
+      f.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const name = f.name.value.trim();
+        if (!name) { f.name.focus(); return; }
+        if (f.bucket.checked) {
+          data.bucket.push({ id: uid(), cat: f.cat.value, text: name, note: f.note.value.trim(), lat: pl.lat, lng: pl.lng, done: false, created: Date.now() });
+          if (!isNew) data.places = data.places.filter((x) => x.id !== pl.id);
+        } else if (isNew) data.places.push({ id: uid(), name, note: f.note.value.trim(), lat: pl.lat, lng: pl.lng, created: Date.now() });
+        else Object.assign(pl, { name, note: f.note.value.trim() });
+        save(); closeSheet(); render(); toast(f.bucket.checked ? 'Added to your bucket list' : 'Place saved');
+      });
+    });
   }
   function initMap() {
-    if (nyMap) { nyMap.remove(); nyMap = null; }
+    if (nyMap) { nyMap.closePopup(); nyMap.stop(); nyMap.off(); nyMap.remove(); nyMap = null; }
     const el = document.getElementById('ny-map');
     if (!el || !window.L) { if (el) el.innerHTML = '<p class="empty" style="padding:16px">The map couldn’t load.</p>'; return; }
     nyMap = L.map(el, { zoomControl: true, attributionControl: true }).setView([40.765, -73.975], 12);
@@ -1153,15 +1180,20 @@
       m.bindPopup('<b>' + esc(b.text) + '</b>' + (b.note ? '<br>' + esc(b.note) : '') + '<br><button type="button" class="link-btn" data-action="bucket-edit" data-id="' + b.id + '">Open</button>');
       pts.push([b.lat, b.lng]);
     });
-    if (pts.length > 1) nyMap.fitBounds(pts, { padding: [30, 30], maxZoom: 14 });
+    data.places.forEach((pl) => {
+      const m = L.marker([pl.lat, pl.lng], { icon: L.divIcon({ className: 'pin pin-place', html: '', iconSize: [22, 22] }), title: pl.name }).addTo(nyMap);
+      m.bindPopup('<b>' + esc(pl.name) + '</b>' + (pl.note ? '<br>' + esc(pl.note) : '') + '<br><button type="button" class="link-btn" data-action="place-edit" data-id="' + pl.id + '">Open</button>');
+      pts.push([pl.lat, pl.lng]);
+    });
+    if (pts.length > 1) nyMap.fitBounds(pts, { padding: [30, 30], maxZoom: 14, animate: false });
     nyMap.on('click', (ev) => {
       const at = [Number(ev.latlng.lat.toFixed(5)), Number(ev.latlng.lng.toFixed(5))];
       if (mapPlacing) {
-        const b = data.bucket.find((x) => x.id === mapPlacing); mapPlacing = null;
-        if (b) { b.lat = at[0]; b.lng = at[1]; save(); toast('Pinned: ' + b.text); }
+        const b = data.bucket.find((x) => x.id === mapPlacing) || data.places.find((x) => x.id === mapPlacing); mapPlacing = null;
+        if (b) { b.lat = at[0]; b.lng = at[1]; save(); toast('Pinned: ' + (b.text || b.name)); }
         render();
       } else if (mapAdding) {
-        mapAdding = false; render(); bucketForm(null, at);
+        mapAdding = false; render(); placeForm(null, at);
       }
     });
     setTimeout(() => nyMap && nyMap.invalidateSize(), 60);
@@ -1464,7 +1496,7 @@
     if (!confirm('Replace what’s on this phone with the backup from ' + (parsed.exportedAt ? shortDate(new Date(parsed.exportedAt)) : 'that file') + '?')) return;
     data = Object.assign(emptyData(), d, { bucketV2: !!d.bucketV2, adminV2: !!d.adminV2 });
     data.dates = Object.assign({ classes: '', move: '', training: '' }, d.dates);
-    ['rowLog', 'bucket'].forEach((k) => { if (!Array.isArray(data[k])) data[k] = []; });
+    ['rowLog', 'bucket', 'places'].forEach((k) => { if (!Array.isArray(data[k])) data[k] = []; });
     if (!data.quiz || typeof data.quiz !== 'object' || Array.isArray(data.quiz)) data.quiz = {};
     if (!Array.isArray(data.bucketNo)) data.bucketNo = [];
     migrateLists(data);
@@ -1528,6 +1560,10 @@
       case 'sug-reset': data.bucketNo = []; save(); suggestSheet(); break;
       case 'bucket-place': mapPlacing = id; mapAdding = false; closeSheet(); if (route() === 'map') render(); else location.hash = '#/map'; break;
       case 'map-add': mapAdding = true; mapPlacing = null; render(); break;
+      case 'place-edit': { const pl = data.places.find((x) => x.id === id); if (pl) placeForm(pl); break; }
+      case 'place-delete':
+        if (confirm('Delete this place from the map?')) { data.places = data.places.filter((x) => x.id !== id); save(); closeSheet(); render(); toast('Deleted'); }
+        break;
       case 'map-cancel': mapAdding = false; mapPlacing = null; render(); break;
       case 'bucket-photo': bucketPhotoFor = id; closeSheet(); photoInput.click(); break;
       case 'bucket-delete':
