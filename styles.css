@@ -378,3 +378,7 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 .pin-place { border-color: #B9D9EB; }
 .check-line { display: flex; align-items: center; gap: 10px; font-size: 16px; min-height: 44px; }
 .check-line input { width: 22px; height: 22px; accent-color: var(--blue); margin: 0; }
+.buy-where { margin-top: 4px; }
+.buy-head { display: flex; align-items: baseline; justify-content: space-between; margin: 10px 2px -4px; }
+.buy-head h2 { font-size: 18px; margin: 0; color: var(--navy); }
+.buy-head .m { color: var(--muted); font-size: 14px; }

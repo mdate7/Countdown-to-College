@@ -24,7 +24,7 @@
     }
   } catch (e) { /* ignore */ }
   let previewOn = ls.get(PREVIEW_KEY) === '1';
-  const APP_VERSION = 'Version 10';
+  const APP_VERSION = 'Version 11';
   let mode = previewOn ? ls.get(MODE_KEY) || 'real' : 'real';
   if (!['real', 'first', 'full'].includes(mode)) mode = 'real';
   const storeKey = mode === 'real' ? KEY : KEY + '-' + mode;
@@ -41,7 +41,7 @@
       ['Open a US bank account', '']
     ],
     take: ['Passport and visa papers', 'Rowing kit and spikes', 'UK to US plug adapters', 'Photos from home'],
-    buy: ['Large suitcase', 'Bedding (twin XL)', 'US phone plan']
+    buy: [['Large suitcase', 'uk'], ['Bedding (twin XL)', 'us'], ['US phone plan', 'us']]
   };
 
   function emptyData() {
@@ -50,10 +50,17 @@
   function withExamples(d) {
     const t = Date.now();
     d.take = EXAMPLES.take.map((text, i) => ({ id: uid(), text, done: false, example: true, created: t + i }));
-    d.buy = EXAMPLES.buy.map((text, i) => ({ id: uid(), text, done: false, example: true, created: t + i }));
+    d.buy = EXAMPLES.buy.map(([text, where], i) => ({ id: uid(), text, where, done: false, example: true, created: t + i }));
     return d;
   }
 
+  // Buy list is split into "in the UK before I go" and "in the US". Older items get a best guess from their words; she can move them.
+  const US_WORDS = /\b(when i land|in the us|in the usa|in america|in new york|in nyc|on campus|target|bed bath|cvs|walgreens)\b/i;
+  function fixBuyWhere(d) {
+    if (!Array.isArray(d.buy)) d.buy = [];
+    d.buy.forEach((x) => { if (x.where !== 'uk' && x.where !== 'us') x.where = US_WORDS.test((x.text || '') + ' ' + (x.note || '')) ? 'us' : 'uk'; });
+  }
+  const WHERE_NAMES = { uk: 'In the UK before I go', us: 'In the US' };
   let data;
   function load() {
     try {
@@ -67,6 +74,7 @@
         if (!d.quiz || typeof d.quiz !== 'object' || Array.isArray(d.quiz)) d.quiz = {};
         if (!Array.isArray(d.bucketNo)) d.bucketNo = [];
         migrateLists(d);
+        fixBuyWhere(d);
         return d;
       }
     } catch (e) { /* start fresh */ }
@@ -113,8 +121,9 @@
       ['UK to US plug adapters', true], ['Winter coat', false], ['Laptop and chargers', false], ['Favourite hoodie', false]
     ]);
     x.buy = items([
-      ['Large suitcase', true, { note: 'For the flight out' }], ['US phone plan', true], ['Bedding (twin XL)', false, { note: 'Buy when I land' }],
-      ['Desk lamp', false, { note: 'Buy when I land' }], ['Waterproof watch', false], ['Shower caddy', false], ['Winter boots', false]
+      ['Large suitcase', true, { note: 'For the flight out', where: 'uk' }], ['US phone plan', true, { where: 'us' }], ['Bedding (twin XL)', false, { where: 'us' }],
+      ['Desk lamp', false, { where: 'us' }], ['Waterproof watch', false, { where: 'uk' }], ['Shower caddy', false, { where: 'us' }], ['Winter boots', false, { where: 'us' }],
+      ['Travel pillow', false, { where: 'uk' }], ['Favourite UK snacks', false, { where: 'uk' }]
     ]);
     const week = [['Erg 3 × 20 min steady', 'Rate 20', 15400], ['Weights: legs and core', '45 min'], ['Erg 8 × 500m', '2 min rest'], ['Run 40 min easy', 'Zone 2'], ['Weights: upper body', '45 min'], ['Erg 2 × 6k', 'Rate 24'], ['Rest day', '']];
     const mon = mondayOf(t);
@@ -242,7 +251,7 @@
 
   // ---------- Routing ----------
   let weekOffset = 0;
-  let packTab = 'take';
+  let packTab = 'take', buyWhere = 'uk';
   function route() {
     const h = location.hash.replace(/^#\/?/, '');
     return ['admin', 'packing', 'training', 'goals', 'photos', 'row', 'bucket', 'map'].includes(h) ? h : 'home';
@@ -258,8 +267,8 @@
     add.hidden = !(r === 'admin' || r === 'packing' || r === 'bucket');
     if (!add.hidden) {
       const inp = $('#add-text');
-      inp.placeholder = r === 'bucket' ? 'Add your own…' : r === 'admin' ? 'Add a task…' : packTab === 'take' ? 'Add something to take…' : 'Add something to buy…';
-      $('#add-label').textContent = r === 'bucket' ? 'New bucket list idea' : r === 'admin' ? 'New admin task' : packTab === 'take' ? 'New thing to take' : 'New thing to buy';
+      inp.placeholder = r === 'bucket' ? 'Add your own…' : r === 'admin' ? 'Add a task…' : packTab === 'take' ? 'Add something to take…' : buyWhere === 'us' ? 'Add something to buy in the US…' : 'Add something to buy before you go…';
+      $('#add-label').textContent = r === 'bucket' ? 'New bucket list idea' : r === 'admin' ? 'New admin task' : packTab === 'take' ? 'New thing to take' : buyWhere === 'us' ? 'New thing to buy in the US' : 'New thing to buy in the UK';
     }
   }
   window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
@@ -372,6 +381,14 @@
     return '<div class="item' + (x.done ? ' done' : '') + '">' + check(x.done, 'toggle-pack', x.id, x.text, ' data-list="' + list + '"') +
       '<button class="item-body" type="button" data-action="edit-pack" data-list="' + list + '" data-id="' + x.id + '"><span class="t">' + esc(x.text) + exTag(x) + '</span>' + (x.note ? '<span class="m">' + esc(x.note) + '</span>' : '') + '</button></div>';
   }
+  function buyGroup(where) {
+    const l = data.buy.filter((x) => x.where === where);
+    const open = l.filter((x) => !x.done).sort((a, b) => (a.created || 0) - (b.created || 0));
+    const done = l.filter((x) => x.done);
+    return '<div class="buy-head"><h2 class="title-s">' + (where === 'uk' ? '🇬🇧 ' : '🇺🇸 ') + WHERE_NAMES[where] + '</h2><span class="m">' + done.length + '/' + l.length + '</span></div>' +
+      (l.length ? '<div class="card list">' + open.map((x) => packRow('buy', x)).join('') + (done.length ? '<p class="done-head">Bought (' + done.length + ')</p>' + done.map((x) => packRow('buy', x)).join('') : '') + '</div>'
+        : '<p class="empty">' + (where === 'uk' ? 'Things to get at home before you fly.' : 'Things to get once you’re in New York.') + '</p>');
+  }
   function renderPacking() {
     const l = data[packTab];
     const open = l.filter((x) => !x.done).sort((a, b) => (a.created || 0) - (b.created || 0));
@@ -382,7 +399,8 @@
     return '<a class="back" href="#/">‹ Home</a><h1 class="title-l">Packing</h1>' +
       '<div class="tabs" role="tablist"><button role="tab" type="button" aria-selected="' + (packTab === 'take') + '" data-action="pack-tab" data-id="take">To take · ' + count('take') + '</button>' +
       '<button role="tab" type="button" aria-selected="' + (packTab === 'buy') + '" data-action="pack-tab" data-id="buy">To buy · ' + count('buy') + '</button></div>' +
-      (l.length ? '<div class="card list">' + open.map((x) => packRow(packTab, x)).join('') + (done.length ? '<p class="done-head">' + word + ' (' + done.length + ')</p>' + done.map((x) => packRow(packTab, x)).join('') : '') + '</div>'
+      (packTab === 'buy' ? '<div class="chips buy-where" role="group" aria-label="Add new items to">' + ['uk', 'us'].map((w) => '<button class="chip' + (buyWhere === w ? ' on' : '') + '" type="button" data-action="buy-where" data-id="' + w + '" aria-pressed="' + (buyWhere === w) + '">Add to: ' + (w === 'uk' ? '🇬🇧 UK' : '🇺🇸 US') + '</button>').join('') + '</div>' + buyGroup('uk') + buyGroup('us') :
+      l.length ? '<div class="card list">' + open.map((x) => packRow(packTab, x)).join('') + (done.length ? '<p class="done-head">' + word + ' (' + done.length + ')</p>' + done.map((x) => packRow(packTab, x)).join('') : '') + '</div>'
         : '<p class="empty">' + (packTab === 'take' ? 'Add the things coming with you from home.' : 'Add the things you still need to get.') + '</p>') +
       (ex ? '<p class="hint">Items marked Example are just to show how it works. <button class="link-btn" type="button" data-action="clear-examples" data-id="' + packTab + '">Remove examples</button></p>' : '');
   }
@@ -390,7 +408,7 @@
     openSheet('<form id="pack-form" novalidate><h2>Edit item</h2>' +
       '<div class="field"><label for="pf-text">Item</label><input id="pf-text" name="text" required value="' + esc(x.text) + '"></div>' +
       '<div class="field"><label for="pf-note">Note (optional)</label><input id="pf-note" name="note" placeholder="' + (list === 'take' ? 'e.g. hand luggage' : 'e.g. buy when I land') + '" value="' + esc(x.note || '') + '"></div>' +
-      '<div class="field"><label for="pf-list">List</label><select id="pf-list" name="list"><option value="take"' + (list === 'take' ? ' selected' : '') + '>To take</option><option value="buy"' + (list === 'buy' ? ' selected' : '') + '>To buy</option></select></div>' +
+      '<div class="field"><label for="pf-list">List</label><select id="pf-list" name="list"><option value="take"' + (list === 'take' ? ' selected' : '') + '>To take</option><option value="buy-uk"' + (list === 'buy' && x.where !== 'us' ? ' selected' : '') + '>To buy in the UK before I go</option><option value="buy-us"' + (list === 'buy' && x.where === 'us' ? ' selected' : '') + '>To buy in the US</option></select></div>' +
       '<div class="btn-row"><button class="btn" type="button" data-action="close-sheet">Cancel</button><button class="btn primary" type="submit">Save</button></div>' +
       '<button class="btn danger" type="button" data-action="delete-item" data-list="' + list + '" data-id="' + x.id + '">Delete item</button></form>', (root) => {
       const f = $('#pack-form', root);
@@ -398,7 +416,9 @@
         ev.preventDefault();
         const text = f.text.value.trim(); if (!text) return;
         Object.assign(x, { text, note: f.note.value.trim(), example: false });
-        if (f.list.value !== list) { data[list] = data[list].filter((y) => y !== x); data[f.list.value].push(x); }
+        const to = f.list.value === 'take' ? 'take' : 'buy';
+        if (to === 'buy') x.where = f.list.value === 'buy-us' ? 'us' : 'uk'; else delete x.where;
+        if (to !== list) { data[list] = data[list].filter((y) => y !== x); data[to].push(x); }
         save(); closeSheet(); render(); toast('Saved');
       });
     });
@@ -412,7 +432,7 @@
     const r = route(), item = { id: uid(), text, done: false, created: Date.now() };
     if (r === 'admin') { item.due = ''; data.admin.push(item); }
     else if (r === 'bucket') { item.cat = bucketFilter !== 'all' ? bucketFilter : 'do'; item.note = ''; data.bucket.push(item); toast('Added to ' + catName(item.cat) + '. Tap it to change the type.'); }
-    else data[packTab].push(item);
+    else { if (packTab === 'buy') item.where = buyWhere; data[packTab].push(item); }
     inp.value = '';
     save(); render(); $('#add-text').focus();
   });
@@ -1497,6 +1517,7 @@
     data = Object.assign(emptyData(), d, { bucketV2: !!d.bucketV2, adminV2: !!d.adminV2 });
     data.dates = Object.assign({ classes: '', move: '', training: '' }, d.dates);
     ['rowLog', 'bucket', 'places'].forEach((k) => { if (!Array.isArray(data[k])) data[k] = []; });
+    fixBuyWhere(data);
     if (!data.quiz || typeof data.quiz !== 'object' || Array.isArray(data.quiz)) data.quiz = {};
     if (!Array.isArray(data.bucketNo)) data.bucketNo = [];
     migrateLists(data);
@@ -1526,6 +1547,7 @@
       }
       case 'edit-admin': { const x = findIn('admin', id); if (x) adminForm(x); break; }
       case 'pack-tab': packTab = id === 'buy' ? 'buy' : 'take'; if (route() === 'packing') render(); break;
+      case 'buy-where': buyWhere = id === 'us' ? 'us' : 'uk'; render(); break;
       case 'toggle-pack': { const x = findIn(el.dataset.list, id); if (x) { x.done = !x.done; save(); render(); } break; }
       case 'edit-pack': { const x = findIn(el.dataset.list, id); if (x) packForm(el.dataset.list, x); break; }
       case 'delete-item': {
